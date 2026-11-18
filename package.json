@@ -11,6 +11,7 @@
     "dev": "bun run --filter '@ipc/web' --filter '@ipc/api' dev",
     "dev:web": "bun run --filter '@ipc/web' dev",
     "dev:api": "bun run --filter '@ipc/api' dev",
+    "dev:mobile": "bun run --filter '@ipc/mobile' start",
     "build": "bun run --filter '*' build",
     "typecheck": "bun run --filter '*' typecheck",
     "db:generate": "bun run --filter '@ipc/db' generate",
