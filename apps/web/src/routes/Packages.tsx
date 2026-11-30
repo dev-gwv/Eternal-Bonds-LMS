@@ -10,7 +10,7 @@ import { Card, Chip, Icon } from '../shared/ui/primitives.tsx';
 import { loadCheckout, rupees } from './Membership.tsx';
 
 /**
- * Packages, as a member sees them: a shelf on the Courses page, and a page per
+ * Packages, as a member sees them: their own page (/packages, in the header), and a page per
  * package with what is inside and how to get it.
  *
  * Buying works like a membership: Razorpay takes the payment and the webhook,
@@ -84,25 +84,63 @@ export function PackageCard({ pkg }: { pkg: Package }) {
   );
 }
 
-/** The shelf on the Courses page. Renders nothing when there are no packages. */
-export function PackagesShelf() {
+/**
+ * /packages — every package in one place: the ones the member already holds
+ * first (with how long access lasts), then the ones they can buy.
+ */
+export function PackagesIndexPage() {
   const packages = useQuery({ queryKey: ['packages'], queryFn: api.packages, staleTime: 60_000 });
   const items = packages.data ?? [];
-  if (items.length === 0) return null;
+  const mine = items.filter((p) => p.owned);
+  const available = items.filter((p) => !p.owned);
   return (
-    <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-        <h2 style={{ fontSize: 15, margin: 0 }}>Packages</h2>
-        <span style={{ fontSize: 11.5 }} className="dim">
-          Course bundles you can buy on their own
-        </span>
-      </div>
-      <div className="grid grid-4" style={{ alignContent: 'start' }}>
-        {items.map((p) => (
-          <PackageCard key={p.id} pkg={p} />
-        ))}
-      </div>
-    </section>
+    <Page>
+      <PageHeader title="Packages" crumbs={[{ label: 'Dashboard', to: '/' }, { label: 'Packages' }]} />
+      {packages.isPending && <SkeletonCard height={220} lines={3} />}
+      {packages.isError && <ErrorState onRetry={packages.refetch} retrying={packages.isFetching} />}
+      {packages.isSuccess && (
+        <>
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px 10px', flexWrap: 'wrap' }}>
+              <h2 style={{ fontSize: 15, margin: 0 }}>Your packages</h2>
+              <span style={{ fontSize: 11.5 }} className="dim">
+                What you have bought, and how long your access lasts
+              </span>
+            </div>
+            {mine.length > 0 ? (
+              <div className="grid grid-4" style={{ alignContent: 'start' }}>
+                {mine.map((p) => (
+                  <PackageCard key={p.id} pkg={p} />
+                ))}
+              </div>
+            ) : (
+              <Card>
+                <span className="dim" style={{ fontSize: 12.5 }}>
+                  {available.length > 0
+                    ? 'You have not bought a package yet. The ones below open their courses the moment you buy.'
+                    : 'No packages are on sale yet.'}
+                </span>
+              </Card>
+            )}
+          </section>
+          {available.length > 0 && (
+            <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px 10px', flexWrap: 'wrap' }}>
+                <h2 style={{ fontSize: 15, margin: 0 }}>Available packages</h2>
+                <span style={{ fontSize: 11.5 }} className="dim">
+                  Course bundles you can buy on their own
+                </span>
+              </div>
+              <div className="grid grid-4" style={{ alignContent: 'start' }}>
+                {available.map((p) => (
+                  <PackageCard key={p.id} pkg={p} />
+                ))}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+    </Page>
   );
 }
 
@@ -167,8 +205,8 @@ export function PackagePage() {
     <Page>
       <PageHeader
         title={data?.title ?? 'Package'}
-        back="/courses"
-        crumbs={[{ label: 'Courses', to: '/courses' }, { label: data?.title ?? 'Package' }]}
+        back="/packages"
+        crumbs={[{ label: 'Packages', to: '/packages' }, { label: data?.title ?? 'Package' }]}
       />
       {pkg.isPending && <SkeletonCard height={220} lines={3} />}
       {pkg.isError && <ErrorState onRetry={pkg.refetch} retrying={pkg.isFetching} />}

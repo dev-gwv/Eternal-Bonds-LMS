@@ -72,6 +72,7 @@ const CommunityPage = lazyPage(() => import('../routes/Community.tsx'), 'Communi
 const CourseResumePage = lazyPage(() => import('../routes/CourseResume.tsx'), 'CourseResumePage');
 const CoursesPage = lazyPage(() => import('../routes/Courses.tsx'), 'CoursesPage');
 const PackagePage = lazyPage(() => import('../routes/Packages.tsx'), 'PackagePage');
+const PackagesIndexPage = lazyPage(() => import('../routes/Packages.tsx'), 'PackagesIndexPage');
 const AdminPackagesPage = lazyPage(() => import('../routes/admin/Packages.tsx'), 'AdminPackagesPage');
 const AdminPackageEditorPage = lazyPage(() => import('../routes/admin/Packages.tsx'), 'AdminPackageEditorPage');
 const LessonPage = lazyPage(() => import('../routes/Lesson.tsx'), 'LessonPage');
@@ -342,6 +343,11 @@ const adminChallengesRoute = createRoute({
   component: AdminChallengesPage,
 });
 
+const packagesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/packages',
+  component: PackagesIndexPage,
+});
 const packageRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/packages/$slug',
@@ -359,6 +365,7 @@ const adminPackageEditorRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
+  packagesRoute,
   packageRoute,
   adminPackagesRoute,
   adminPackageEditorRoute,
