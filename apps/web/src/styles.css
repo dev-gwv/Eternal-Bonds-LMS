@@ -1511,6 +1511,14 @@ input[type='radio']:disabled { cursor: not-allowed; opacity: 0.5; }
 .nav::-webkit-scrollbar { display: none; }
 .nav-pill { flex-shrink: 0; }
 
+/* Seven sections since Packages got its own page. Slightly tighter pills fit
+   all seven in the widest bar; on a laptop-width bar the icons go too, so every
+   label still fits without scrolling (the words are what members read). */
+.nav .nav-pill { padding: 8px 12px; }
+@media (min-width: 721px) and (max-width: 1400px) {
+  .nav .nav-pill > svg { display: none; }
+}
+
 .sidebar-scrim { display: none; }
 
 /* --- the account menu ------------------------------------------------------
@@ -2006,3 +2014,164 @@ input[type='radio']:disabled { cursor: not-allowed; opacity: 0.5; }
   .package-layout { grid-template-columns: minmax(0, 1fr); }
   .package-layout > .card:last-child { position: static; order: -1; }
 }
+
+/* --- video player ----------------------------------------------------------
+   One box that goes full screen as a whole, so the controls and the quality
+   menu come along. Controls fade out while playing and the pointer is still. */
+
+.vp {
+  position: relative;
+  border-radius: var(--r-card);
+  overflow: hidden;
+  background: #14161f;
+  color: #fff;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.vp:focus-visible { box-shadow: 0 0 0 3px var(--pink); }
+.vp-video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #14161f; cursor: pointer; }
+.vp.vp-fs { border-radius: 0; display: flex; align-items: center; justify-content: center; }
+.vp.vp-fs .vp-video { height: 100%; aspect-ratio: auto; object-fit: contain; }
+.vp.vp-idle, .vp.vp-idle .vp-video { cursor: none; }
+
+.vp-bigplay {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: rgba(20, 22, 31, 0.35); border: 0; cursor: pointer; z-index: 1;
+}
+.vp-bigplay > span {
+  width: 68px; height: 68px; border-radius: 999px; background: var(--pink); color: #fff;
+  display: grid; place-items: center; padding-left: 4px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  transition: transform 0.16s ease;
+}
+.vp-bigplay:hover > span { transform: scale(1.07); }
+
+.vp-spinner {
+  position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px;
+  border-radius: 999px; border: 3px solid rgba(255, 255, 255, 0.25); border-top-color: #fff;
+  animation: vp-spin 0.8s linear infinite; pointer-events: none;
+}
+@keyframes vp-spin { to { transform: rotate(360deg); } }
+
+.vp-flash {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  background: rgba(0, 0, 0, 0.6); padding: 8px 14px; border-radius: 999px;
+  font-size: 14px; font-weight: 700; pointer-events: none;
+}
+
+.vp-error {
+  position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; gap: 12px;
+  align-items: center; justify-content: center; font-size: 13px; background: rgba(20, 22, 31, 0.85);
+}
+.vp-pill {
+  background: #fff; color: #14161f; border: 0; border-radius: 999px; padding: 7px 16px;
+  font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+
+.vp-controls {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
+  padding: 26px 14px 10px;
+  display: flex; flex-direction: column; gap: 4px;
+  background: linear-gradient(180deg, rgba(20, 22, 31, 0) 0%, rgba(20, 22, 31, 0.88) 100%);
+  transition: opacity 0.25s ease;
+}
+.vp.vp-idle .vp-controls { opacity: 0; pointer-events: none; }
+
+/* The timeline. The hit area is taller than the rail so it is easy to grab;
+   on hover the rail thickens, a soft highlight runs up to the cursor, a thin
+   marker sits under it and the time shows above it. */
+.vp-track { position: relative; height: 18px; display: flex; align-items: center; cursor: pointer; }
+.vp-rail {
+  position: relative; width: 100%; height: 4px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  transition: height 0.12s ease;
+}
+.vp-track:hover .vp-rail, .vp-track:focus-within .vp-rail { height: 7px; }
+.vp-buffered, .vp-hoverfill, .vp-played {
+  position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; pointer-events: none;
+}
+.vp-buffered { background: rgba(255, 255, 255, 0.32); }
+.vp-hoverfill { background: rgba(255, 255, 255, 0.5); }
+.vp-played { background: var(--pink); }
+.vp-hoverline {
+  position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px;
+  background: #fff; border-radius: 2px; pointer-events: none;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.7);
+}
+.vp-thumb {
+  position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+  border-radius: 999px; background: var(--pink); box-shadow: 0 0 0 3px rgba(239, 110, 163, 0.3);
+  transform: scale(0); transition: transform 0.12s ease; pointer-events: none;
+}
+.vp-track:hover .vp-thumb, .vp-track:focus-within .vp-thumb { transform: scale(1); }
+.vp-tip {
+  position: absolute; bottom: 22px; transform: translateX(-50%);
+  background: rgba(10, 11, 16, 0.92); color: #fff; font-size: 11.5px; font-weight: 600;
+  font-variant-numeric: tabular-nums; padding: 4px 8px; border-radius: 6px;
+  white-space: nowrap; pointer-events: none;
+}
+/* The native slider stays on top for dragging, keyboard and screen readers,
+   but is invisible: the rail underneath is what people see. */
+.vp-seek {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0;
+  opacity: 0; cursor: pointer;
+}
+
+.vp-bar { display: flex; align-items: center; gap: 4px; }
+.vp-btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 999px; color: #fff; background: transparent;
+  border: 0; padding: 0; cursor: pointer; transition: background 0.14s ease;
+}
+.vp-btn:hover { background: rgba(255, 255, 255, 0.14); }
+.vp-btn:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+
+.vp-volume { display: flex; align-items: center; }
+.vp-volume-slider {
+  width: 0; opacity: 0; margin: 0; height: 4px; cursor: pointer;
+  -webkit-appearance: none; appearance: none; border-radius: 999px;
+  background: linear-gradient(90deg, #fff var(--vol), rgba(255, 255, 255, 0.3) var(--vol));
+  transition: width 0.16s ease, opacity 0.16s ease, margin 0.16s ease;
+}
+.vp-volume:hover .vp-volume-slider, .vp-volume:focus-within .vp-volume-slider { width: 70px; opacity: 1; margin: 0 8px 0 2px; }
+.vp-volume-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 999px; background: #fff; border: 0; }
+.vp-volume-slider::-moz-range-thumb { width: 12px; height: 12px; border-radius: 999px; background: #fff; border: 0; }
+
+.vp-time { font-size: 12px; font-variant-numeric: tabular-nums; color: #fff; margin-left: 6px; white-space: nowrap; }
+.vp-time-total { color: #b9bccb; }
+
+.vp-hd-badge, .vp-speed-badge {
+  position: absolute; top: 3px; right: -1px; font-size: 7.5px; font-weight: 800; line-height: 1;
+  padding: 2px 3px; border-radius: 3px; background: var(--pink); color: #fff; letter-spacing: 0.02em;
+}
+.vp-speed-badge { top: auto; bottom: 3px; background: #fff; color: #14161f; }
+
+.vp-menu {
+  position: absolute; right: 12px; bottom: 62px; z-index: 4; min-width: 220px; max-height: calc(100% - 80px);
+  overflow-y: auto; padding: 6px; border-radius: 12px;
+  background: rgba(16, 17, 24, 0.94); backdrop-filter: blur(8px);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+}
+.vp-menu-row, .vp-menu-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px; width: 100%;
+  padding: 9px 12px; border: 0; border-radius: 8px; background: transparent; color: #fff;
+  font-size: 13px; text-align: left; cursor: pointer;
+}
+.vp-menu-row:hover, .vp-menu-head:hover { background: rgba(255, 255, 255, 0.1); }
+.vp-menu-head { font-weight: 700; border-bottom: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px 8px 0 0; margin-bottom: 4px; }
+.vp-menu-value, .vp-menu-hint { color: #b9bccb; font-size: 12px; }
+.vp-menu-row[aria-checked='true'] { color: var(--pink); font-weight: 600; }
+.vp-hd { font-size: 8px; font-weight: 800; margin-left: 4px; color: var(--pink); }
+
+@media (max-width: 560px) {
+  .vp-controls { padding: 22px 8px 6px; }
+  .vp-btn { width: 32px; height: 32px; }
+  .vp-volume-slider, .vp-pip { display: none; }
+  .vp-time-total { display: none; }
+}
+
+/* The YouTube iframe box: same shape as a <video>, and full height in full screen. */
+.vp-yt { aspect-ratio: 16 / 9; width: 100%; }
+.vp-yt iframe { display: block; width: 100%; height: 100%; border: 0; }
+.vp.vp-fs .vp-yt { aspect-ratio: auto; height: 100%; }
