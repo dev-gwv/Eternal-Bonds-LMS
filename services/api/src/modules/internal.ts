@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { JOBS, jobByKind, runJob } from '@ipc/worker';
+import { JOBS, createMailer, jobByKind, readEnv, runJob, testEmail } from '@ipc/worker';
 import type { AppEnv } from '../context.ts';
 import { problem } from '../lib/problem.ts';
 import { getDb } from '../repo.ts';
@@ -46,4 +46,23 @@ export const internalRoutes = new Hono<AppEnv>()
 
     const outcome = await runJob(db, kind);
     return c.json(outcome, outcome.ok ? 200 : 500);
+  })
+  /**
+   * Sends one test email with the live mail settings, so a new SMTP or Resend
+   * setup can be proven without waiting for a real notification:
+   *   curl -X POST -H "Authorization: Bearer <CRON_SECRET>" \
+   *     -H "content-type: application/json" -d '{"to":"you@example.com"}' \
+   *     https://api.<domain>/internal/test-email
+   */
+  .post('/test-email', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { to?: unknown };
+    const to = typeof body.to === 'string' ? body.to.trim() : '';
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(to)) return problem(c, 400, 'Bad address', 'Send {"to": "name@domain"}.');
+    const mailer = createMailer(readEnv({ ...c.env }));
+    try {
+      const sent = await mailer.send(testEmail(to, c.env.APP_URL));
+      return c.json({ ok: true, via: mailer.name, id: sent.id });
+    } catch (error) {
+      return c.json({ ok: false, via: mailer.name, error: error instanceof Error ? error.message : String(error) }, 502);
+    }
   });

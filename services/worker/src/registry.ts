@@ -37,6 +37,7 @@ import {
 // Re-exported because registry.ts is the package entry: the API's Workers
 // entrypoint needs to build a worker Env from its bindings.
 export { readEnv, type Env } from './env.ts';
+export { createMailer, testEmail } from './delivery/email.ts';
 
 export type JobResult = Record<string, unknown>;
 export type JobContext = { db: Db; env: Env };

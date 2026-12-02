@@ -654,7 +654,7 @@ export async function overview(env: Env, userId: string): Promise<AdminOverview>
     const [lessonCounts] = await tx
       .select({
         total: sql<number>`count(*)`,
-        withoutVideo: sql<number>`count(*) filter (where ${lessons.videoStatus} <> 'ready')`,
+        withoutVideo: sql<number>`count(*) filter (where ${lessons.videoStatus} <> 'ready' or ${lessons.videoAssetId} is null)`,
       })
       .from(lessons);
 

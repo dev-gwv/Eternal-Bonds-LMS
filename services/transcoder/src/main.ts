@@ -60,10 +60,14 @@ class Permanent extends Error {}
 class Cancelled extends Error {}
 
 async function api<T>(path: string, body: unknown = {}): Promise<T> {
+  // A timeout on every call: one request that never answered once froze the
+  // whole loop for hours (seen on the Healthcare Consultant Hub's copy) while
+  // jobs waited, because nothing was ever going to ask for them again.
   const res = await fetch(`${API}/v1/transcoder${path}`, {
     method: 'POST',
     headers: { authorization: `Bearer ${SECRET}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(60_000),
   });
   if (res.status === 204) return undefined as T;
   if (!res.ok) throw new Error(`API ${path} answered ${res.status}: ${(await res.text()).slice(0, 200)}`);

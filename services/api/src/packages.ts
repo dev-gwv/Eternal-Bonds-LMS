@@ -28,7 +28,7 @@ const requireDb = (env: Env) => {
 
 type Row = {
   id: string; slug: string; title: string; summary_md: string | null; cover_key: string | null;
-  price_paise: number; currency: string; access_days: number | null; is_published: boolean;
+  price_paise: number; currency: string; access_days: number | null; is_published: boolean; payment_url: string | null;
   course_count: number; lesson_count: number; seconds: number;
   owned_until: string | null; owned: boolean;
 };
@@ -36,7 +36,7 @@ type Row = {
 /** Counts through the catalogue function, so locked courses still count. */
 const SELECT = (userId: string) => sql`
   select
-    p.id, p.slug, p.title, p.summary_md, p.cover_key, p.price_paise, p.currency, p.access_days, p.is_published,
+    p.id, p.slug, p.title, p.summary_md, p.cover_key, p.price_paise, p.currency, p.access_days, p.is_published, p.payment_url,
     coalesce(agg.course_count, 0) as course_count,
     coalesce(agg.lesson_count, 0) as lesson_count,
     coalesce(agg.seconds, 0) as seconds,
@@ -62,6 +62,7 @@ const toPackage = (r: Row, coverUrl: string | null): Package => ({
   currency: r.currency,
   accessDays: r.access_days === null ? null : Number(r.access_days),
   isPublished: r.is_published,
+  paymentUrl: r.payment_url ?? null,
   courseCount: Number(r.course_count) || 0,
   lessonCount: Number(r.lesson_count) || 0,
   durationMinutes: Math.round((Number(r.seconds) || 0) / 60),
@@ -146,9 +147,9 @@ export async function createPackage(env: Env, userId: string, input: PackageInpu
   try {
     id = await withUser(db, userId, async (tx) => {
       const [row] = await tx.execute<{ id: string }>(sql`
-        insert into packages (slug, title, summary_md, price_paise, access_days, is_published, rank)
+        insert into packages (slug, title, summary_md, price_paise, access_days, is_published, payment_url, rank)
         values (${input.slug}, ${input.title}, ${input.summaryMd}, ${input.pricePaise}, ${input.accessDays},
-                ${input.isPublished}, coalesce((select max(rank) from packages), 0) + 1000)
+                ${input.isPublished}, ${input.paymentUrl}, coalesce((select max(rank) from packages), 0) + 1000)
         returning id
       `);
       if (!row) throw new HttpError(403, 'Only an admin can create packages');
@@ -167,7 +168,8 @@ export async function updatePackage(env: Env, userId: string, id: string, input:
       const rows = await tx.execute<{ id: string }>(sql`
         update packages set
           slug = ${input.slug}, title = ${input.title}, summary_md = ${input.summaryMd},
-          price_paise = ${input.pricePaise}, access_days = ${input.accessDays}, is_published = ${input.isPublished}
+          price_paise = ${input.pricePaise}, access_days = ${input.accessDays}, is_published = ${input.isPublished},
+          payment_url = ${input.paymentUrl}
         where id = ${id}::uuid
         returning id
       `);

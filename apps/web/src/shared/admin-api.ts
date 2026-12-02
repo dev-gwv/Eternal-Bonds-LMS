@@ -6,6 +6,18 @@ import {
   AdminOverview,
   AdminMemberDetail,
   AdminMemberPage,
+  MemberAccessLink,
+  MemberAccess,
+  type GiveCoursesInput,
+  type AddMemberInput,
+  ImportMembersResult,
+  LinkSale,
+  type ResolveSaleInput,
+  CheckEmailsResult,
+  type ImportMembersInput,
+  Costs,
+  type CostSettingsInput,
+  type ExpenseInput,
   AdminWorkshop,
   AdminQuizQuestion,
   Challenge,
@@ -181,6 +193,27 @@ export const adminApi = {
     return call('GET', `/v1/admin/members?${p}`, { schema: AdminMemberPage });
   },
   member: (id: string) => call('GET', `/v1/admin/members/${id}`, { schema: AdminMemberDetail }),
+  costs: (opts: { month?: string; refresh?: boolean } = {}) => {
+    const p = new URLSearchParams();
+    if (opts.month) p.set('month', opts.month);
+    if (opts.refresh) p.set('refresh', '1');
+    return call('GET', `/v1/admin/costs?${p}`, { schema: Costs });
+  },
+  addExpense: (body: ExpenseInput) => call<void>('POST', '/v1/admin/costs/expenses', { body }),
+  updateExpense: (id: string, body: ExpenseInput) => call<void>('PUT', `/v1/admin/costs/expenses/${id}`, { body }),
+  deleteExpense: (id: string) => call<void>('DELETE', `/v1/admin/costs/expenses/${id}`),
+  saveCostSettings: (body: CostSettingsInput) => call<void>('PUT', '/v1/admin/costs/settings', { body }),
+  addMember: (body: AddMemberInput) => call('POST', '/v1/admin/members', { body, schema: MemberAccessLink }),
+  sales: () => call('GET', '/v1/admin/sales', { schema: list(LinkSale) }).then((r) => r.items),
+  resolveSale: (id: string, body: ResolveSaleInput) => call<void>('POST', `/v1/admin/sales/${id}/resolve`, { body }),
+  markSaleSent: (id: string) => call<void>('POST', `/v1/admin/sales/${id}/sent`),
+  importMembers: (body: ImportMembersInput) => call('POST', '/v1/admin/members/import', { body, schema: ImportMembersResult }),
+  checkEmails: (emails: string[]) => call('POST', '/v1/admin/members/import/check', { body: { emails }, schema: CheckEmailsResult }),
+  memberAccess: (id: string) => call('GET', `/v1/admin/members/${id}/access`, { schema: MemberAccess }),
+  giveCourses: (id: string, body: GiveCoursesInput) =>
+    call('POST', `/v1/admin/members/${id}/courses`, { body, schema: MemberAccess }),
+  revokeCourseGrant: (grantId: string) => call<void>('DELETE', `/v1/admin/members/course-grants/${grantId}`),
+  memberAccessLink: (id: string) => call('POST', `/v1/admin/members/${id}/access-link`, { schema: MemberAccessLink }),
   grantTier: (id: string, body: GrantTier) =>
     call('POST', `/v1/admin/members/${id}/tier`, { body, schema: AdminMemberDetail }),
   setSuspended: (id: string, body: SetSuspended) =>

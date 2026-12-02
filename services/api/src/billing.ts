@@ -5,6 +5,7 @@ import type { Env } from './env.ts';
 import { HttpError } from './lib/problem.ts';
 import { timingSafeEqual } from './lib/video-provider.ts';
 import { getDb } from './repo.ts';
+import { recordSale } from './sales.ts';
 
 /**
  * Memberships and money.
@@ -224,17 +225,15 @@ export async function applyRazorpayWebhook(env: Env, rawBody: string, headers: H
   const body = JSON.parse(rawBody) as {
     event?: string;
     payload?: {
-      payment?: {
+      payment?: { entity?: PaymentEntity };
+      payment_link?: {
         entity?: {
           id?: string;
-          order_id?: string;
-          amount?: number;
-          currency?: string;
-          status?: string;
-          method?: string;
-          notes?: Record<string, string>;
+          short_url?: string;
+          customer?: { name?: string | null; email?: string | null; contact?: string | null };
         };
       };
+      order?: { entity?: { id?: string; payer_name?: string | null } };
     };
   };
 
@@ -260,8 +259,28 @@ export async function applyRazorpayWebhook(env: Env, rawBody: string, headers: H
   if (inserted.length === 0) return 'ok'; // Already handled.
 
   try {
-    if (body.event === 'payment.captured' || body.event === 'order.paid') {
-      await capturePayment(db, entity);
+    if (body.event === 'payment.captured' || body.event === 'order.paid' || body.event === 'payment_link.paid') {
+      // Our own checkout has an order here; anything else was paid through a
+      // payment link or page, and becomes a sale (sales.ts).
+      const ours = body.event === 'payment_link.paid' ? null : await findOrder(db, entity);
+      if (ours) {
+        await capturePayment(db, entity);
+      } else {
+        const link = body.payload?.payment_link?.entity;
+        await recordSale(env, {
+          paymentId: entity.id,
+          razorpayOrderId: entity.order_id ?? body.payload?.order?.entity?.id ?? null,
+          paymentLinkId: link?.id ?? null,
+          linkUrl: link?.short_url ?? null,
+          amountPaise: entity.amount ?? null,
+          currency: entity.currency ?? null,
+          email: link?.customer?.email || entity.email || entity.notes?.email || null,
+          phone: link?.customer?.contact || entity.contact || entity.notes?.phone || null,
+          name: link?.customer?.name || body.payload?.order?.entity?.payer_name || entity.notes?.name || null,
+          method: entity.method ?? null,
+          raw: { event: body.event, payment: entity, payment_link: link ?? null },
+        });
+      }
     } else if (body.event === 'payment.failed') {
       const order = await findOrder(db, entity);
       if (order) await db.update(orders).set({ status: 'failed', updatedAt: new Date() }).where(eq(orders.id, order.id));
@@ -294,6 +313,8 @@ type PaymentEntity = {
   currency?: string;
   status?: string;
   method?: string;
+  email?: string | null;
+  contact?: string | null;
   notes?: Record<string, string>;
 };
 

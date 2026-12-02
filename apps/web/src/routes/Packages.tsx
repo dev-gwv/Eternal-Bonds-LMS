@@ -76,9 +76,16 @@ export function PackageCard({ pkg }: { pkg: Package }) {
           </span>
         )}
         <span style={{ flex: 1 }} />
-        <span style={{ fontSize: 10.5 }} className="dim">
-          {accessLabel(pkg.accessDays)}
-        </span>
+        {!pkg.owned && pkg.paymentUrl ? (
+          // The card is one link already; the real button is on the package page.
+          <span className="btn btn-pink" style={{ padding: '5px 11px', fontSize: 11.5, minHeight: 0 }}>
+            Buy now
+          </span>
+        ) : (
+          <span style={{ fontSize: 10.5 }} className="dim">
+            {accessLabel(pkg.accessDays)}
+          </span>
+        )}
       </div>
     </Link>
   );
@@ -298,6 +305,17 @@ export function PackagePage() {
                     >
                       {buy.isPending ? 'Opening checkout…' : `Buy for ${rupees(data.pricePaise)}`}
                     </button>
+                  ) : data.paymentUrl ? (
+                    <>
+                      <a className="btn btn-pink" href={data.paymentUrl} target="_blank" rel="noopener noreferrer">
+                        <Icon name="package" size={13} />
+                        {data.pricePaise > 0 ? `Buy now · ${rupees(data.pricePaise)}` : 'Buy now'}
+                      </a>
+                      <div className="muted" style={{ fontSize: 12, lineHeight: 1.55 }}>
+                        Pay with the email you use here. Your account gets the package as soon as the payment comes
+                        through.
+                      </div>
+                    </>
                   ) : (
                     <div className="callout" style={{ fontSize: 12.5, lineHeight: 1.55 }}>
                       To buy this package, message the club team. Once your payment is received they add it to your

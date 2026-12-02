@@ -1,3 +1,4 @@
+import { plural, tierLabel } from '../../shared/format.ts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
@@ -46,6 +47,7 @@ function NewPackage({ onDone }: { onDone: () => void }) {
         pricePaise: 0,
         accessDays: null,
         isPublished: false,
+        paymentUrl: null,
       }),
     onSuccess: (pkg) => {
       void queryClient.invalidateQueries({ queryKey: ['admin', 'packages'] });
@@ -117,7 +119,7 @@ export function AdminPackagesPage() {
               <div style={{ flex: 1, minWidth: 200 }}>
                 <div style={{ fontSize: 14, fontWeight: 600 }}>{p.title}</div>
                 <div className="dim" style={{ fontSize: 11.5 }}>
-                  {p.courseCount} course{p.courseCount === 1 ? '' : 's'} · {p.lessonCount} lessons ·{' '}
+                  {p.courseCount} course{p.courseCount === 1 ? '' : 's'} · {plural(p.lessonCount, 'lesson')} ·{' '}
                   {durationLabel(p.durationMinutes)}
                 </div>
               </div>
@@ -135,7 +137,15 @@ export function AdminPackagesPage() {
 
 /* ── Editor ────────────────────────────────────────────────────────────── */
 
-type Draft = { title: string; slug: string; summaryMd: string; price: string; accessDays: string; isPublished: boolean };
+type Draft = {
+  title: string;
+  slug: string;
+  summaryMd: string;
+  price: string;
+  accessDays: string;
+  isPublished: boolean;
+  paymentUrl: string;
+};
 
 const draftOf = (p: PackageDetail): Draft => ({
   title: p.title,
@@ -144,13 +154,17 @@ const draftOf = (p: PackageDetail): Draft => ({
   price: p.pricePaise > 0 ? String(p.pricePaise / 100) : '',
   accessDays: p.accessDays === null ? '' : String(p.accessDays),
   isPublished: p.isPublished,
+  paymentUrl: p.paymentUrl ?? '',
 });
 
 function Details({ pkg }: { pkg: PackageDetail }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [draft, setDraft] = useState<Draft>(() => draftOf(pkg));
-  useEffect(() => setDraft(draftOf(pkg)), [pkg]);
+  // Reset only when the saved values change. A cover upload refetches the
+  // package too, and resetting on that wiped a half-typed price and link.
+  const saved = JSON.stringify(draftOf(pkg));
+  useEffect(() => setDraft(JSON.parse(saved) as Draft), [saved]);
 
   const rupeesValue = Number(draft.price || '0');
   const priceProblem =
@@ -163,6 +177,7 @@ function Details({ pkg }: { pkg: PackageDetail }) {
     pricePaise: Math.round(rupeesValue * 100),
     accessDays: draft.accessDays === '' ? null : Number(draft.accessDays),
     isPublished: publish,
+    paymentUrl: draft.paymentUrl.trim() === '' ? null : draft.paymentUrl.trim(),
   });
 
   const save = useMutation({
@@ -211,6 +226,19 @@ function Details({ pkg }: { pkg: PackageDetail }) {
           </select>
         </Field>
       </div>
+      <Field label="Payment link" error={errors.of('paymentUrl')}>
+        <input
+          type="url"
+          inputMode="url"
+          value={draft.paymentUrl}
+          placeholder="https://rzp.io/rzp/…"
+          onChange={(e) => setDraft({ ...draft, paymentUrl: e.target.value })}
+        />
+      </Field>
+      <p className="muted" style={{ fontSize: 12, margin: '-4px 0 0', lineHeight: 1.5 }}>
+        Paste a Razorpay payment link (or any checkout page). Members see a <b>Buy now</b> button that opens it. When the
+        payment arrives, give the package to the member below, under <b>Members with this package</b> — it opens their courses at once.
+      </p>
       <CoverPicker
         kind="package"
         id={pkg.id}
@@ -283,7 +311,7 @@ function Courses({ pkg }: { pkg: PackageDetail }) {
           return (
             <div key={c.courseId} className="builder-lesson" style={{ alignItems: 'center' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <IconButton icon="chevron" label="Move up" disabled={i === 0 || set.isPending} onClick={() => move(i, i - 1)} />
+                <IconButton icon="chevron-up" label="Move up" disabled={i === 0 || set.isPending} onClick={() => move(i, i - 1)} />
                 <IconButton
                   icon="chevron"
                   label="Move down"
@@ -296,13 +324,13 @@ function Courses({ pkg }: { pkg: PackageDetail }) {
                   {c.title}
                 </Link>
                 <div className="dim" style={{ fontSize: 11 }}>
-                  {c.lessonCount} lessons · {durationLabel(c.durationMinutes)}
+                  {plural(c.lessonCount, 'lesson')} · {durationLabel(c.durationMinutes)}
                   {admin && !admin.isPublished ? ' · draft (hidden from members)' : ''}
-                  {admin?.packageOnly ? ' · only through packages' : admin ? ` · also open to ${admin.minTier}+` : ''}
+                  {admin?.packageOnly ? ' · only through packages' : admin ? ` · also open to ${tierLabel(admin.minTier)}+` : ''}
                 </div>
               </div>
               <IconButton
-                icon="back"
+                icon="x"
                 label={`Remove ${c.title}`}
                 disabled={set.isPending}
                 onClick={() => set.mutate(ids.filter((id) => id !== c.courseId))}

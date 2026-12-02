@@ -25,6 +25,8 @@ import { cohortRoutes } from './cohorts.ts';
 import { adminJourneyRoutes } from './journeys.ts';
 import { adminChallengeRoutes } from './challenges.ts';
 import { membersRoutes } from './members.ts';
+import { costsRoutes } from './costs.ts';
+import { salesRoutes } from './sales.ts';
 import { adminLibraryRoutes } from './library-admin.ts';
 import { adminDriveRoutes } from './drive.ts';
 import { adminPackageRoutes } from './packages.ts';
@@ -64,6 +66,8 @@ export const adminRoutes = new Hono<AppEnv>()
   // The members console. Its own module because it is a different job from
   // authoring: this is about people, not content.
   .route('/members', membersRoutes)
+  .route('/costs', costsRoutes)
+  .route('/sales', salesRoutes)
 
   // Scheduling. Its own module again: a cohort is about *when*, which is a
   // third job alongside content and people.

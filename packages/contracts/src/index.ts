@@ -1,5 +1,29 @@
 import { z } from 'zod';
 
+/* Plain-language validation messages. Zod's defaults ("Too small: expected
+   string to have >=3 characters") were reaching forms verbatim. A message set
+   on a rule (e.g. a .regex hint) still wins. */
+z.config({
+  customError: (iss) => {
+    if (iss.code === 'too_small' && iss.origin === 'string') {
+      return Number(iss.minimum) <= 1 ? 'Required' : `Use at least ${iss.minimum} characters`;
+    }
+    if (iss.code === 'too_big' && iss.origin === 'string') return `Keep it under ${Number(iss.maximum) + 1} characters`;
+    if (iss.code === 'too_small' && iss.origin === 'array') return Number(iss.minimum) <= 1 ? 'Add at least one' : `Add at least ${iss.minimum}`;
+    if (iss.code === 'too_big' && iss.origin === 'array') return `No more than ${iss.maximum}`;
+    if (iss.code === 'too_small' && iss.origin === 'number') return `Must be ${iss.minimum} or more`;
+    if (iss.code === 'too_big' && iss.origin === 'number') return `Must be ${iss.maximum} or less`;
+    if (iss.code === 'invalid_format') {
+      if (iss.format === 'url') return 'Enter a full link, starting with https://';
+      if (iss.format === 'email') return 'Enter a valid email address';
+      if (iss.format === 'regex') return 'Lowercase letters, numbers and hyphens only';
+      return 'Check the format';
+    }
+    if (iss.code === 'invalid_type' && iss.input === undefined) return 'Required';
+    return undefined;
+  },
+});
+
 /**
  * Zod is the source of truth. Types are inferred, never hand-written.
  * The API validates against these; the web app parses responses with them.
@@ -923,7 +947,8 @@ export const ShareInsight = z.object({
   title: z.string().trim().min(8).max(140),
   situationMd: z.string().trim().min(20).max(8000),
   bigIdeaMd: z.string().trim().min(20).max(8000),
-  howMd: z.string().trim().min(10).max(8000).default(''),
+  // Optional: the share form sends '' when there is nothing extra to say.
+  howMd: z.string().trim().max(8000).refine((s) => s === '' || s.length >= 10, 'Say a little more about how, or leave it empty').default(''),
   domainSlug: z.string().min(1),
   impactSlug: z.string().min(1),
   steps: z.array(z.object({ title: z.string().min(2).max(140), bodyMd: z.string().max(4000) })).max(12).default([]),
@@ -1398,6 +1423,53 @@ export const GrantTier = z.object({
 });
 export type GrantTier = z.infer<typeof GrantTier>;
 
+/** An admin creates a member's account (no password) and gets a link to send. */
+export const AddMemberInput = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  email: z.email().max(200),
+  tier: Tier.default('free'),
+  /** Months of the tier; ignored for free. Null = no end. */
+  months: z.int().positive().max(120).nullable().default(12),
+  /** Optionally give a package straight away. */
+  packageId: z.uuid().nullable().default(null),
+  /** For WhatsApp: digits with country code, e.g. 919876543210. */
+  phone: z.string().trim().regex(/^\+?\d{7,15}$/, 'Use digits only, with the country code').nullable().default(null),
+});
+export type AddMemberInput = z.infer<typeof AddMemberInput>;
+
+/** A one-time link that signs the member in and asks them to choose a password. */
+export const MemberAccessLink = z.object({
+  memberId: z.uuid(),
+  email: z.string(),
+  fullName: z.string(),
+  link: z.string(),
+  /** WhatsApp number when known, so the message can open their chat directly. */
+  phone: z.string().nullable().default(null),
+});
+export type MemberAccessLink = z.infer<typeof MemberAccessLink>;
+
+/** Bulk import: up to 50 rows per request (the screen sends a big file in batches). */
+export const ImportMembersInput = z.object({ rows: z.array(AddMemberInput).min(1).max(50) });
+export type ImportMembersInput = z.infer<typeof ImportMembersInput>;
+
+export const ImportMemberResult = z.object({
+  email: z.string(),
+  fullName: z.string(),
+  /** created: new account · updated: existing account, access added · unchanged: existing, nothing to add · failed */
+  status: z.enum(['created', 'updated', 'unchanged', 'failed']),
+  memberId: z.uuid().nullable(),
+  error: z.string().nullable(),
+});
+export type ImportMemberResult = z.infer<typeof ImportMemberResult>;
+export const ImportMembersResult = z.object({ results: z.array(ImportMemberResult) });
+export type ImportMembersResult = z.infer<typeof ImportMembersResult>;
+
+/** Which of these emails already have an account — for the import preview. */
+export const CheckEmailsInput = z.object({ emails: z.array(z.string().max(200)).max(5000) });
+export type CheckEmailsInput = z.infer<typeof CheckEmailsInput>;
+export const CheckEmailsResult = z.object({ existing: z.array(z.string()) });
+export type CheckEmailsResult = z.infer<typeof CheckEmailsResult>;
+
 export const SetSuspended = z.object({
   suspended: z.boolean(),
   reason: z.string().trim().min(3).max(300),
@@ -1767,6 +1839,8 @@ export const Package = z.object({
   /** Null is for good. */
   accessDays: z.int().positive().nullable(),
   isPublished: z.boolean(),
+  /** Where "Buy now" goes: a Razorpay payment link or any https checkout page. */
+  paymentUrl: z.string().nullable(),
   courseCount: z.int().nonnegative(),
   lessonCount: z.int().nonnegative(),
   durationMinutes: z.int().nonnegative(),
@@ -1791,6 +1865,11 @@ export const PackageInput = z.object({
   pricePaise: z.int().nonnegative().max(100_000_000),
   accessDays: z.int().positive().max(3650).nullable().default(null),
   isPublished: z.boolean().default(false),
+  paymentUrl: z
+    .url({ protocol: /^https$/, error: 'Enter a full link, starting with https://' })
+    .max(500)
+    .nullable()
+    .default(null),
 });
 export type PackageInput = z.infer<typeof PackageInput>;
 
@@ -1821,6 +1900,33 @@ export const GrantPackageInput = z.object({
   note: z.string().trim().max(300).nullable().default(null),
 });
 export type GrantPackageInput = z.infer<typeof GrantPackageInput>;
+
+/** One course given to one member on its own, outside any package. */
+export const CourseGrant = z.object({
+  id: z.uuid(),
+  courseId: z.uuid(),
+  courseTitle: z.string(),
+  note: z.string().nullable(),
+  grantedAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime().nullable(),
+  revokedAt: z.iso.datetime().nullable(),
+});
+export type CourseGrant = z.infer<typeof CourseGrant>;
+
+export const GiveCoursesInput = z.object({
+  courseIds: z.array(z.uuid()).min(1).max(50),
+  /** Null is for good. */
+  months: z.int().min(1).max(120).nullable().default(null),
+  note: z.string().trim().max(300).nullable().default(null),
+});
+export type GiveCoursesInput = z.infer<typeof GiveCoursesInput>;
+
+/** Everything a member was given or bought: packages and single courses. */
+export const MemberAccess = z.object({
+  packages: z.array(PackageGrant),
+  courses: z.array(CourseGrant),
+});
+export type MemberAccess = z.infer<typeof MemberAccess>;
 
 /* ── R2 video uploads ────────────────────────────────────────────────────
    The browser sends the file to R2 itself, in parts, several at a time; the
@@ -1858,3 +1964,143 @@ export const R2CompleteInput = z.object({
   parts: z.array(z.object({ partNumber: z.int().min(1).max(10000), etag: z.string().min(1) })).min(1).max(10000),
 });
 export type R2CompleteInput = z.infer<typeof R2CompleteInput>;
+
+/* ── Running costs (Studio → Costs) ─────────────────────────────────────
+   What it costs to keep the app up: platform plans and measured usage priced
+   by the API, plus the expenses an admin logs by hand. Amounts in rupees. */
+
+export const ExpenseCategory = z.enum([
+  'hosting', 'database', 'video', 'email', 'domain', 'payments', 'software', 'people', 'marketing', 'other',
+]);
+export type ExpenseCategory = z.infer<typeof ExpenseCategory>;
+export const ExpenseCadence = z.enum(['monthly', 'yearly', 'one_time']);
+export type ExpenseCadence = z.infer<typeof ExpenseCadence>;
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-12-01');
+
+export const Expense = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  category: ExpenseCategory,
+  amount: z.number().nonnegative(),
+  currency: z.enum(['INR', 'USD']),
+  cadence: ExpenseCadence,
+  startsOn: z.string(),
+  endsOn: z.string().nullable(),
+  note: z.string().nullable(),
+  /** What it adds to one month, in rupees (yearly is spread over 12). */
+  monthlyInr: z.number().nonnegative(),
+});
+export type Expense = z.infer<typeof Expense>;
+
+export const ExpenseInput = z.object({
+  name: z.string().trim().min(2).max(120),
+  category: ExpenseCategory.default('other'),
+  amount: z.number().nonnegative().max(100_000_000),
+  currency: z.enum(['INR', 'USD']).default('INR'),
+  cadence: ExpenseCadence,
+  startsOn: isoDate,
+  endsOn: isoDate.nullable().default(null),
+  note: z.string().trim().max(300).nullable().default(null),
+});
+export type ExpenseInput = z.infer<typeof ExpenseInput>;
+
+export const CostSettingsInput = z.object({
+  usdInr: z.number().positive().max(1000),
+  supabasePlan: z.enum(['free', 'pro']),
+});
+export type CostSettingsInput = z.infer<typeof CostSettingsInput>;
+
+export const CostLine = z.object({
+  key: z.string(),
+  label: z.string(),
+  provider: z.string(),
+  kind: z.enum(['plan', 'usage', 'expense', 'one_time']),
+  inr: z.number().nonnegative(),
+  usd: z.number().nonnegative().nullable(),
+  /** One line on how it was worked out. */
+  detail: z.string(),
+});
+export type CostLine = z.infer<typeof CostLine>;
+
+export const CostMeter = z.object({
+  key: z.string(),
+  label: z.string(),
+  used: z.number().nonnegative(),
+  included: z.number().nonnegative(),
+  unit: z.string(),
+  /** What happens past the allowance, in plain words. */
+  note: z.string(),
+});
+export type CostMeter = z.infer<typeof CostMeter>;
+
+export const CostMonth = z.object({
+  month: z.string(),
+  plansInr: z.number().nonnegative(),
+  usageInr: z.number().nonnegative(),
+  expensesInr: z.number().nonnegative(),
+  totalInr: z.number().nonnegative(),
+  revenueInr: z.number().nonnegative(),
+});
+export type CostMonth = z.infer<typeof CostMonth>;
+
+export const Costs = z.object({
+  month: z.string(),
+  isCurrentMonth: z.boolean(),
+  usdInr: z.number().positive(),
+  supabasePlan: z.enum(['free', 'pro']),
+  totalInr: z.number().nonnegative(),
+  plansInr: z.number().nonnegative(),
+  usageInr: z.number().nonnegative(),
+  expensesInr: z.number().nonnegative(),
+  revenueInr: z.number().nonnegative(),
+  members: z.int().nonnegative(),
+  activeMembers: z.int().nonnegative(),
+  perMemberInr: z.number().nonnegative(),
+  lines: z.array(CostLine),
+  meters: z.array(CostMeter),
+  history: z.array(CostMonth),
+  library: z.object({
+    videoHours: z.number().nonnegative(),
+    lessonsWithVideo: z.int().nonnegative(),
+    storedGb: z.number().nonnegative(),
+    processingMinutes: z.number().nonnegative(),
+    videosProcessed: z.int().nonnegative(),
+  }),
+  expenses: z.array(Expense),
+  measuredAt: z.iso.datetime().nullable(),
+  pricesAsOf: z.string(),
+});
+export type Costs = z.infer<typeof Costs>;
+
+/* ── Payment-link sales (Members → Online sales) ─────────────────────── */
+
+export const LinkSale = z.object({
+  id: z.uuid(),
+  paymentId: z.string(),
+  amountPaise: z.int().nonnegative(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  name: z.string().nullable(),
+  linkUrl: z.string().nullable(),
+  packageId: z.uuid().nullable(),
+  packageTitle: z.string().nullable(),
+  packagePricePaise: z.int().nonnegative().nullable(),
+  memberId: z.uuid().nullable(),
+  /** done: account + package given · needs_*: waiting for an admin */
+  status: z.enum(['needs_package', 'needs_email', 'needs_review', 'done']),
+  error: z.string().nullable(),
+  memberCreated: z.boolean(),
+  linkSentAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type LinkSale = z.infer<typeof LinkSale>;
+
+/** Finishing a sale by hand: pick the package, add the email, or accept a short payment. */
+export const ResolveSaleInput = z.object({
+  packageId: z.uuid().nullable().default(null),
+  email: z.email().max(200).nullable().default(null),
+  /** Give access even though less was paid than the package costs. */
+  acceptAmount: z.boolean().default(false),
+});
+export type ResolveSaleInput = z.infer<typeof ResolveSaleInput>;

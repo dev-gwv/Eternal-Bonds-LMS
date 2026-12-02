@@ -32,6 +32,17 @@ async function recordingRoutes(
   return new Map(rows.map((r) => [r.lesson_id, { courseSlug: r.course_slug, lessonSlug: r.lesson_slug }]));
 }
 
+/** RSVP rows are own-row under RLS, so a plain count only ever sees the
+ *  viewer's own RSVP. The database function returns totals (no identities);
+ *  signed-out visitors get no counts. */
+async function rsvpCounts(tx: any, userId: string | null | undefined, ids: string[]) {
+  if (!userId || ids.length === 0) return new Map<string, number>();
+  const rows = (await tx.execute(sql`
+    select event_id, n from public.event_rsvp_counts(array[${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}]::uuid[])
+  ` as never)) as { event_id: string; n: number }[];
+  return new Map(rows.map((r) => [r.event_id, Number(r.n)]));
+}
+
 const invalid = (result: any, c: any) =>
   result.success ? undefined : problem(c, 422, 'Invalid event', result.error.issues[0]?.message);
 
@@ -59,9 +70,7 @@ export const eventsRoutes = new Hono<AppEnv>()
         ? await tx.select({ eventId: eventRsvps.eventId }).from(eventRsvps).where(eq(eventRsvps.userId, userId))
         : [];
       const mine = new Set(rsvps.map((r) => r.eventId));
-      const counts = await tx.select({ eventId: eventRsvps.eventId, n: sql<number>`count(*)` })
-        .from(eventRsvps).groupBy(eventRsvps.eventId);
-      const countBy = new Map(counts.map((r) => [r.eventId, Number(r.n)]));
+      const countBy = await rsvpCounts(tx, userId, rows.map((e) => e.id));
       return c.json({
         items: rows.map((e) => ({
           id: e.id, slug: e.slug, title: e.title, descriptionMd: e.descriptionMd,
@@ -90,10 +99,11 @@ export const eventsRoutes = new Hono<AppEnv>()
         ? (await tx.select().from(eventRsvps).where(and(eq(eventRsvps.eventId, e.id), eq(eventRsvps.userId, userId))).limit(1)).length > 0
         : false;
       const recordings = await recordingRoutes(tx, [e.recordingLessonId]);
+      const countBy = await rsvpCounts(tx, userId, [e.id]);
       return c.json({
         id: e.id, slug: e.slug, title: e.title, descriptionMd: e.descriptionMd,
         startsAt: e.startsAt.toISOString(), endsAt: e.endsAt.toISOString(),
-        joinUrl: rsvpd ? e.joinUrl : null, rsvpd, rsvpCount: 0,
+        joinUrl: rsvpd ? e.joinUrl : null, rsvpd, rsvpCount: countBy.get(e.id) ?? 0,
         isFeaturedSession: e.isFeaturedSession,
         recordingLessonId: e.recordingLessonId ?? null,
         recordingCourseSlug: recordings.get(e.recordingLessonId ?? '')?.courseSlug ?? null,

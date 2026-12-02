@@ -138,3 +138,31 @@ export async function headObject(env: Env, key: string): Promise<{ size: number 
   if (!res.ok) throw new HttpError(502, 'R2 refused the request', `HEAD ${res.status}`);
   return { size: Number(res.headers.get('content-length') ?? 0) };
 }
+
+/**
+ * Total size of the bucket, by listing it (1,000 objects a page). For the
+ * costs page, which caches the answer for hours — an hour of video is a few
+ * thousand HLS segments, so this is a few pages per hour of library.
+ */
+export async function bucketUsage(env: Env, maxPages = 300): Promise<{ bytes: number; objects: number; complete: boolean }> {
+  const base = new URL(`https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${env.R2_BUCKET}`);
+  let bytes = 0;
+  let objects = 0;
+  let token: string | null = null;
+  for (let page = 0; page < maxPages; page++) {
+    const url = new URL(base);
+    url.searchParams.set('list-type', '2');
+    url.searchParams.set('max-keys', '1000');
+    if (token) url.searchParams.set('continuation-token', token);
+    const xml = await (await send(env, url)).text();
+    for (const m of xml.matchAll(/<Size>(\d+)<\/Size>/g)) {
+      bytes += Number(m[1]);
+      objects += 1;
+    }
+    token = /<IsTruncated>true<\/IsTruncated>/.test(xml)
+      ? (xml.match(/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/)?.[1] ?? null)
+      : null;
+    if (!token) return { bytes, objects, complete: true };
+  }
+  return { bytes, objects, complete: false };
+}

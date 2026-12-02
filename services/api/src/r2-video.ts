@@ -258,7 +258,7 @@ export async function claimJob(env: Env): Promise<TranscodeJob | null> {
   const rows = await db.execute<{ id: string; kind: 'transcode' | 'delete'; asset_id: string; source_key: string | null; attempts: number }>(sql`
     update video_transcodes j
     set status = 'running', attempts = j.attempts + 1, leased_until = now() + make_interval(secs => ${LEASE_SECONDS}),
-        updated_at = now()
+        started_at = coalesce(j.started_at, now()), updated_at = now()
     where j.id = (
       select id from video_transcodes
       where status = 'queued'

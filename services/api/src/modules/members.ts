@@ -1,11 +1,12 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { GrantTier, SetRole, SetSuspended } from '@ipc/contracts';
+import { AddMemberInput, CheckEmailsInput, GiveCoursesInput, GrantTier, ImportMembersInput, SetRole, SetSuspended } from '@ipc/contracts';
 import type { AppEnv } from '../context.ts';
 import { problem } from '../lib/problem.ts';
-import { getMember, grantTier, listMembers, setRole, setSuspended } from '../members.ts';
+import { addMember, existingEmails, getMember, grantTier, importMembers, listMembers, memberAccessLink, setRole, setSuspended } from '../members.ts';
 import { requireAdmin } from '../middleware/auth.ts';
+import { giveCourses, memberAccess, revokeCourseGrant } from '../course-grants.ts';
 
 /**
  * The members console, mounted under /v1/admin/members.
@@ -40,6 +41,31 @@ export const membersRoutes = new Hono<AppEnv>()
       }),
     );
   })
+
+  .post('/', zValidator('json', AddMemberInput, invalid as never), async (c) =>
+    c.json(await addMember(c.env, c.get('userId') ?? '', c.req.valid('json')), 201),
+  )
+
+  .post('/import', zValidator('json', ImportMembersInput, invalid as never), async (c) =>
+    c.json(await importMembers(c.env, c.get('userId') ?? '', c.req.valid('json'))),
+  )
+
+  .post('/import/check', zValidator('json', CheckEmailsInput, invalid as never), async (c) =>
+    c.json(await existingEmails(c.env, c.req.valid('json').emails)),
+  )
+
+  .post('/:id/access-link', async (c) => c.json(await memberAccessLink(c.env, c.req.param('id'))))
+
+  // Packages and single courses a member holds; courses given one at a time.
+  // `/course-grants/...` comes before `/:id` so it is never read as a member id.
+  .delete('/course-grants/:grantId', async (c) => {
+    await revokeCourseGrant(c.env, c.get('userId') ?? '', c.req.param('grantId'));
+    return c.body(null, 204);
+  })
+  .get('/:id/access', async (c) => c.json(await memberAccess(c.env, c.get('userId') ?? '', c.req.param('id'))))
+  .post('/:id/courses', zValidator('json', GiveCoursesInput, invalid as never), async (c) =>
+    c.json(await giveCourses(c.env, c.get('userId') ?? '', c.req.param('id'), c.req.valid('json')), 201),
+  )
 
   .get('/:id', async (c) => c.json(await getMember(c.env, c.get('userId') ?? '', c.req.param('id'))))
 

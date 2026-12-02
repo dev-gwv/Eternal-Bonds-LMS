@@ -109,7 +109,7 @@ function NewCourseForm({ onDone }: { onDone: () => void }) {
           error={
             pastedUrl
               ? 'That is a link, not a page address. A video goes on a lesson, inside the course.'
-              : errors.slug
+              : effectiveSlug === '' ? null : errors.slug
           }
         >
           <span className="input-prefixed">
@@ -311,6 +311,10 @@ export function StudioPage() {
         <Link to="/admin/revenue" className="btn btn-soft">
           <Icon name="chart" size={13} />
           Revenue
+        </Link>
+        <Link to="/admin/costs" className="btn btn-soft">
+          <Icon name="chart" size={13} />
+          Costs
         </Link>
         <Link to="/admin/packages" className="btn btn-soft">
           <Icon name="grid" size={13} />

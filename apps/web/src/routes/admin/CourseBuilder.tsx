@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams } from '@tanstack/react-router';
+import { Link, useParams } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { LessonInput, type AdminCourseDetail, type AdminLesson, type AdminModule, type Tier } from '@ipc/contracts';
 import { adminApi, fetchViewer, probeDuration, uploadLessonVideo } from '../../shared/admin-api.ts';
@@ -321,7 +321,7 @@ function VideoCell({ lesson, courseId }: { lesson: AdminLesson; courseId: string
           </button>
         </>
       )}
-      {lesson.videoAssetId && <IconButton icon="back" label="Remove video" onClick={() => detach.mutate()} />}
+      {lesson.videoAssetId && <IconButton icon="x" label="Remove video" onClick={() => detach.mutate()} />}
     </div>
   );
 }
@@ -331,12 +331,14 @@ function VideoCell({ lesson, courseId }: { lesson: AdminLesson; courseId: string
 function LessonRow({
   lesson,
   courseId,
+  courseSlug,
   index,
   count,
   onMove,
 }: {
   lesson: AdminLesson;
   courseId: string;
+  courseSlug: string;
   index: number;
   count: number;
   onMove: (from: number, to: number) => void;
@@ -360,7 +362,7 @@ function LessonRow({
   return (
     <div className="builder-lesson">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <IconButton icon="chevron" label="Move up" disabled={index === 0} onClick={() => onMove(index, index - 1)} />
+        <IconButton icon="chevron-up" label="Move up" disabled={index === 0} onClick={() => onMove(index, index - 1)} />
         <IconButton
           icon="chevron"
           label="Move down"
@@ -399,6 +401,21 @@ function LessonRow({
       </label>
 
       <VideoCell lesson={lesson} courseId={courseId} />
+
+      {lesson.videoStatus === 'ready' && (
+        // Watch it as a member would — the first thing anyone does after an upload.
+        <Link
+          className="btn btn-soft"
+          style={{ fontSize: 10, padding: '4px 9px' }}
+          to="/learn/$courseSlug/$lessonSlug"
+          params={{ courseSlug, lessonSlug: lesson.slug }}
+          target="_blank"
+          title="Open the lesson in a new tab"
+        >
+          <Icon name="play" size={10} />
+          Watch
+        </Link>
+      )}
 
       {/* The rest of the lesson: its address, its length, its notes. All of
           it was writable only at creation and never afterwards, and the notes
@@ -488,12 +505,14 @@ function AddLesson({ moduleId, courseId }: { moduleId: string; courseId: string 
 function ModuleCard({
   module,
   courseId,
+  courseSlug,
   index,
   count,
   onMove,
 }: {
   module: AdminModule;
   courseId: string;
+  courseSlug: string;
   index: number;
   count: number;
   onMove: (from: number, to: number) => void;
@@ -539,7 +558,7 @@ function ModuleCard({
     <Card>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <IconButton icon="chevron" label="Move module up" disabled={index === 0} onClick={() => onMove(index, index - 1)} />
+          <IconButton icon="chevron-up" label="Move module up" disabled={index === 0} onClick={() => onMove(index, index - 1)} />
           <IconButton
             icon="chevron"
             label="Move module down"
@@ -617,6 +636,7 @@ function ModuleCard({
               key={lesson.id}
               lesson={lesson}
               courseId={courseId}
+              courseSlug={courseSlug}
               index={i}
               count={order.length}
               onMove={move}
@@ -912,7 +932,7 @@ export function CourseBuilderPage() {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {order.map((m, i) => (
-            <ModuleCard key={m.id} module={m} courseId={id} index={i} count={order.length} onMove={moveModule} />
+            <ModuleCard key={m.id} module={m} courseId={id} courseSlug={data.slug} index={i} count={order.length} onMove={moveModule} />
           ))}
         </div>
       )}

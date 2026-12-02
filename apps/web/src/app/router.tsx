@@ -100,12 +100,14 @@ const MembersPage = lazyPage(() => import('../routes/admin/Members.tsx'), 'Membe
 const SettingsProfilePage = lazyPage(() => import('../routes/Settings.tsx'), 'SettingsProfilePage');
 const SettingsNotificationsPage = lazyPage(() => import('../routes/Settings.tsx'), 'SettingsNotificationsPage');
 const SettingsPrivacyPage = lazyPage(() => import('../routes/Settings.tsx'), 'SettingsPrivacyPage');
+const SettingsPasswordPage = lazyPage(() => import('../routes/Settings.tsx'), 'SettingsPasswordPage');
 const WelcomePage = lazyPage(() => import('../routes/Welcome.tsx'), 'WelcomePage');
 const JourneysPage = lazyPage(() => import('../routes/Journeys.tsx'), 'JourneysPage');
 const JourneyDetailPage = lazyPage(() => import('../routes/Journeys.tsx'), 'JourneyDetailPage');
 const AdminJourneysPage = lazyPage(() => import('../routes/admin/Journeys.tsx'), 'AdminJourneysPage');
 const AdminJourneyBuilderPage = lazyPage(() => import('../routes/admin/Journeys.tsx'), 'AdminJourneyBuilderPage');
 const RevenuePage = lazyPage(() => import('../routes/admin/Revenue.tsx'), 'RevenuePage');
+const CostsPage = lazyPage(() => import('../routes/admin/Costs.tsx'), 'CostsPage');
 const CohortsPage = lazyPage(() => import('../routes/admin/Cohorts.tsx'), 'CohortsPage');
 const CohortDetailPage = lazyPage(() => import('../routes/admin/CohortDetail.tsx'), 'CohortDetailPage');
 const MemberDetailPage = lazyPage(() => import('../routes/admin/MemberDetail.tsx'), 'MemberDetailPage');
@@ -175,6 +177,11 @@ const settingsMembershipRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings/membership',
   component: MembershipPage,
+});
+const settingsPasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings/password',
+  component: SettingsPasswordPage,
 });
 const settingsPrivacyRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -294,6 +301,11 @@ const revenueRoute = createRoute({
   path: '/admin/revenue',
   component: RevenuePage,
 });
+const costsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/costs',
+  component: CostsPage,
+});
 const cohortsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin/cohorts',
@@ -381,6 +393,7 @@ const routeTree = rootRoute.addChildren([
   settingsRoute,
   settingsNotificationsRoute,
   settingsMembershipRoute,
+  settingsPasswordRoute,
   settingsPrivacyRoute,
   accountRoute,
   membershipRedirectRoute,
@@ -405,6 +418,7 @@ const routeTree = rootRoute.addChildren([
   adminJourneysRoute,
   adminJourneyBuilderRoute,
   revenueRoute,
+  costsRoute,
   cohortsRoute,
   cohortDetailRoute,
   courseBuilderRoute,

@@ -78,10 +78,16 @@ const BaseEnvSchema = z.object({
 
   /* Outbound mail. Without a provider the worker logs what it would have sent,
      which is the right behaviour on a laptop and visible in production. */
-  EMAIL_PROVIDER: z.enum(['resend', 'console']).default('console'),
+  EMAIL_PROVIDER: z.enum(['resend', 'smtp', 'console']).default('console'),
   EMAIL_API_KEY: z.string().default(''),
   EMAIL_FROM: z.string().default('Eternal Bonds <no-reply@example.com>'),
   EMAIL_REPLY_TO: z.string().default(''),
+  /* SMTP (EMAIL_PROVIDER=smtp): Google Workspace by default. SMTP_PASSWORD
+     is a Google *app password*, never the account's own password. */
+  SMTP_HOST: z.string().default('smtp.gmail.com'),
+  SMTP_PORT: z.coerce.number().default(465),
+  SMTP_USER: z.string().default(''),
+  SMTP_PASSWORD: z.string().default(''),
 
   /* Push. FCM HTTP v1 needs a service account; APNs rides on FCM. */
   PUSH_PROVIDER: z.enum(['fcm', 'console']).default('console'),

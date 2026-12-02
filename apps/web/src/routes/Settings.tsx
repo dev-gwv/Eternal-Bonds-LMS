@@ -41,6 +41,7 @@ const TABS: Tab[] = [
   { to: '/settings', label: 'Profile', icon: 'people', exact: true },
   { to: '/settings/notifications', label: 'Notifications', icon: 'bell' },
   { to: '/settings/membership', label: 'Membership', icon: 'courses' },
+  { to: '/settings/password', label: 'Password', icon: 'settings' },
   { to: '/settings/privacy', label: 'Privacy & data', icon: 'settings' },
 ];
 
@@ -151,8 +152,6 @@ export function SettingsProfilePage() {
           </Card>
 
           <PublicProfileCard />
-
-          <PasswordCard />
         </div>
 
         <div className="col rail">
@@ -275,6 +274,17 @@ const SWITCHES: { key: keyof NotificationPrefs; label: string; hint: string }[] 
   { key: 'emailActivity', label: 'Replies by email', hint: 'When somebody replies to your post or win.' },
   { key: 'push', label: 'Push', hint: 'On a device where you have allowed notifications.' },
 ];
+
+/** /settings/password — set a first password, or change the current one. */
+export function SettingsPasswordPage() {
+  return (
+    <SettingsShell>
+      <div className="col" style={{ maxWidth: 560 }}>
+        <PasswordCard />
+      </div>
+    </SettingsShell>
+  );
+}
 
 export function SettingsNotificationsPage() {
   const queryClient = useQueryClient();

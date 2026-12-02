@@ -1,9 +1,14 @@
 import { sql } from 'drizzle-orm';
 import { withUser } from '@ipc/db';
 import type {
+  AddMemberInput,
+  CheckEmailsResult,
+  ImportMembersInput,
+  ImportMembersResult,
   AdminMemberDetail,
   AdminMemberPage,
   GrantTier,
+  MemberAccessLink,
   MemberRisk,
   SetRole,
   SetSuspended,
@@ -11,6 +16,7 @@ import type {
 import type { Env } from './env.ts';
 import { HttpError } from './lib/problem.ts';
 import { getDb } from './repo.ts';
+import { grantPackage } from './packages.ts';
 
 /**
  * The members console.
@@ -402,4 +408,176 @@ export async function setSuspended(
     values (${adminId}::uuid, ${input.suspended ? 'member.suspended' : 'member.unsuspended'},
             'user', ${memberId}::uuid, ${JSON.stringify({ reason: input.reason })}::jsonb)
   `);
+}
+
+/* ── Adding a member by hand ───────────────────────────────────────────────
+   The admin types a name and an email; the account is made with no password,
+   and the admin gets a one-time link to send (WhatsApp, email, anything). The
+   link signs the member in and the app asks them to choose a password — the
+   same screen as "Forgot password". Nothing depends on email being set up. */
+
+async function authAdmin<T>(env: Env, path: string, body: unknown): Promise<T> {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+    throw new HttpError(503, 'Accounts cannot be created here', 'The server is missing its Supabase keys.');
+  }
+  const res = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1/admin/${path}`, {
+    method: 'POST',
+    headers: {
+      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+      authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    const code = String(json.error_code ?? json.code ?? '');
+    if (code === 'email_exists' || code === 'user_already_exists') {
+      throw new HttpError(409, 'That email already has an account', 'Search for it in Members and change their access there.');
+    }
+    console.error(JSON.stringify({ at: 'auth-admin', path, status: res.status, body: json }));
+    throw new HttpError(502, 'The account could not be created', String(json.msg ?? json.message ?? res.statusText));
+  }
+  return json as T;
+}
+
+export async function setPasswordLink(env: Env, email: string): Promise<string> {
+  const out = await authAdmin<{ action_link?: string; properties?: { action_link?: string } }>(env, 'generate_link', {
+    type: 'recovery',
+    email,
+    redirect_to: `${env.APP_URL.replace(/\/$/, '')}/?reset-password=1`,
+  });
+  const link = out.action_link ?? out.properties?.action_link;
+  if (!link) throw new HttpError(502, 'The link could not be made');
+  return link;
+}
+
+/**
+ * Creates an account (no password) and gives it the access asked for, or —
+ * when `allowExisting` — adds that access to the account the email already
+ * has. One path for Add member, the CSV import and payment-link sales, so all
+ * three behave the same.
+ */
+export async function provisionMember(
+  env: Env,
+  adminId: string | null,
+  input: { fullName: string; email: string; tier: AddMemberInput['tier']; months: number | null; packageId: string | null; phone?: string | null },
+  opts: { allowExisting: boolean; note: string; source?: 'manual' | 'razorpay' },
+): Promise<{ memberId: string; created: boolean; changed: boolean }> {
+  const db = requireDb(env);
+  const email = input.email.trim().toLowerCase();
+  const fullName = input.fullName.trim() || email.split('@')[0]!;
+  const [existing] = await db.execute<{ id: string }>(sql`select id from public.users where lower(email) = ${email} limit 1`);
+  if (existing && !opts.allowExisting) {
+    throw new HttpError(409, 'That email already has an account', 'Search for it in Members and change their access there.');
+  }
+
+  let memberId = existing?.id;
+  const created = !memberId;
+  if (!memberId) {
+    const made = await authAdmin<{ id?: string; user?: { id?: string } }>(env, 'users', {
+      email,
+      email_confirm: true,
+      user_metadata: { full_name: fullName, ...(input.phone ? { phone: input.phone } : {}) },
+    });
+    memberId = made.id ?? made.user?.id;
+    if (!memberId) throw new HttpError(502, 'The account could not be created');
+    // The signup trigger has made the profile and a free membership by now.
+    await db.execute(sql`
+      update public.users set full_name = ${fullName}, phone = coalesce(phone, ${input.phone ?? null})
+      where id = ${memberId}::uuid
+    `);
+  }
+
+  let changed = created;
+  if (input.tier !== 'free') {
+    if (adminId) {
+      await grantTier(env, adminId, memberId, { tier: input.tier, months: input.months, reason: opts.note });
+    } else {
+      await db.execute(sql`
+        insert into public.memberships (user_id, tier, status, source, started_at, expires_at)
+        values (${memberId}::uuid, ${input.tier}::public.tier, 'active', 'admin-grant', now(),
+                ${input.months === null ? null : sql`now() + (${String(input.months)} || ' months')::interval`})
+      `);
+    }
+    changed = true;
+  }
+  if (input.packageId) {
+    if (adminId) {
+      await grantPackage(env, adminId, input.packageId, { member: memberId, note: opts.note });
+    } else {
+      // No admin behind a webhook: grant as the database owner, recorded as a Razorpay sale.
+      await db.execute(sql`
+        select public.grant_package(${memberId}::uuid, ${input.packageId}::uuid, ${opts.source ?? 'razorpay'}, null, null, ${opts.note})
+      `);
+    }
+    changed = true;
+  }
+  if (changed) {
+    await db.execute(sql`
+      insert into public.audit_log (actor_id, action, target_type, target_id, meta)
+      values (${adminId}::uuid, ${created ? 'member.added' : 'member.access_added'}, 'user', ${memberId}::uuid,
+              ${JSON.stringify({ tier: input.tier, packageId: input.packageId, note: opts.note })}::jsonb)
+    `);
+  }
+  return { memberId, created, changed };
+}
+
+export async function addMember(env: Env, adminId: string, input: AddMemberInput): Promise<MemberAccessLink> {
+  const { memberId } = await provisionMember(env, adminId, input, { allowExisting: false, note: 'Added by an admin' });
+  const email = input.email.trim().toLowerCase();
+  return { memberId, email, fullName: input.fullName.trim(), phone: input.phone ?? null, link: await setPasswordLink(env, email) };
+}
+
+/**
+ * The CSV import, one batch at a time. Each row stands alone: one bad row is
+ * reported and the rest carry on. No links here — they expire in about an
+ * hour, so the screen makes them when the admin is ready to send.
+ */
+export async function importMembers(env: Env, adminId: string, input: ImportMembersInput): Promise<ImportMembersResult> {
+  const results: ImportMembersResult['results'] = [];
+  for (const row of input.rows) {
+    const email = row.email.trim().toLowerCase();
+    try {
+      const r = await provisionMember(env, adminId, row, { allowExisting: true, note: 'Imported from a CSV' });
+      results.push({
+        email,
+        fullName: row.fullName.trim(),
+        status: r.created ? 'created' : r.changed ? 'updated' : 'unchanged',
+        memberId: r.memberId,
+        error: null,
+      });
+    } catch (error) {
+      results.push({
+        email,
+        fullName: row.fullName.trim(),
+        status: 'failed',
+        memberId: null,
+        error: error instanceof HttpError ? (error.detail ?? error.title) : String(error).slice(0, 200),
+      });
+    }
+  }
+  return { results };
+}
+
+export async function existingEmails(env: Env, emails: string[]): Promise<CheckEmailsResult> {
+  const db = requireDb(env);
+  const wanted = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+  if (wanted.length === 0) return { existing: [] };
+  const rows = await db.execute<{ email: string }>(sql`
+    select lower(email) as email from public.users
+    where lower(email) in (${sql.join(wanted.map((e) => sql`${e}`), sql`, `)})
+  `);
+  return { existing: rows.map((r) => r.email) };
+}
+
+/** A fresh set-password link for someone who already has an account. */
+export async function memberAccessLink(env: Env, memberId: string): Promise<MemberAccessLink> {
+  const db = requireDb(env);
+  const [m] = await db.execute<{ email: string | null; full_name: string | null; phone: string | null }>(
+    sql`select email, full_name, phone from public.users where id = ${memberId}::uuid`,
+  );
+  if (!m) throw new HttpError(404, 'Member not found');
+  if (!m.email) throw new HttpError(409, 'This member has no email', 'They signed up another way.');
+  return { memberId, email: m.email, fullName: m.full_name ?? m.email, phone: m.phone, link: await setPasswordLink(env, m.email) };
 }
