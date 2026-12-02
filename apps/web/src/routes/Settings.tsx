@@ -163,7 +163,7 @@ export function SettingsProfilePage() {
               value={me.data?.email ?? '—'}
               why="Changing it changes how you sign in, so it goes through support."
             />
-            <Row label="Phone" value={me.data?.phone ?? '—'} why="Kept on your profile. Sign-in is by Google or email." />
+            <Row label="Phone" value={me.data?.phone ?? '—'} why="Kept on your profile. Sign-in is by email." />
             <Row label="Membership" value={me.data?.tier ?? '—'} why="Set by your plan." />
           </Card>
         </div>
@@ -176,7 +176,7 @@ export function SettingsProfilePage() {
  * Set or change the password used with "Sign in with a password".
  *
  * Supabase does not tell the browser whether an account has a password — a
- * member who joined through Google or an email link has none — so this is one
+ * member who joined through an email link has none — so this is one
  * form for both cases rather than a guess at which one applies. No current
  * password is asked for: being signed in is the proof, the same as the reset
  * link.
@@ -206,7 +206,7 @@ function PasswordCard() {
   return (
     <Card title="Password">
       <p style={{ margin: 0, fontSize: 12, lineHeight: 1.5 }} className="dim">
-        Lets you sign in with your email and a password. Joined with Google or an email link? Set one
+        Lets you sign in with your email and a password. Joined with an email link? Set one
         here. Already have one? This replaces it.
       </p>
       <form

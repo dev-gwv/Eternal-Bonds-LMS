@@ -29,7 +29,7 @@ export async function accessToken(): Promise<string | null> {
 
 /* ── Passwords ─────────────────────────────────────────────────────────────
    An option beside the email link, not a replacement for it: a member who
-   joined through Google or a link has no password until they set one in
+   joined through an email link has no password until they set one in
    Settings, and the link still works for them either way. */
 
 /** Supabase's own floor is 6; 8 is the least worth having. */
@@ -63,14 +63,6 @@ export async function sendPasswordReset(email: string) {
 export async function updatePassword(password: string) {
   if (!supabase) throw new Error('Supabase is not configured');
   return supabase.auth.updateUser({ password });
-}
-
-export async function signInWithGoogle() {
-  if (!supabase) throw new Error('Supabase is not configured');
-  return supabase.auth.signInWithOAuth({
-    provider: 'google',
-    options: { redirectTo: `${window.location.origin}/` },
-  });
 }
 
 export async function signOut() {

@@ -1355,18 +1355,6 @@ input[type='radio']:disabled { cursor: not-allowed; opacity: 0.5; }
   padding: 10px 12px;
 }
 
-.signin-or {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--ink-3);
-}
-.signin-or span:first-child,
-.signin-or span:last-child { flex: 1; height: 1px; background: var(--hair); }
-
-.signin-google { min-height: 48px; font-size: 14px; gap: 10px; }
-
 .email-row { display: flex; gap: 8px; }
 .email-row input { flex: 1; }
 .email-row .btn { min-height: 48px; }
