@@ -99,9 +99,10 @@ export default function LessonScreen() {
               </>
             ) : (
               <>
-                <T v="heading">Part of the {tierLabel(course.data.minTier)} membership</T>
+                <T v="heading">This lesson is locked</T>
                 <T v="small" style={{ textAlign: 'center' }}>
-                  Memberships are managed on the Eternal Bonds website, not in the app.
+                  It opens with the {tierLabel(course.data.minTier)} membership or a package that includes this course.
+                  Memberships and packages are managed on the Eternal Bonds website.
                 </T>
               </>
             )}

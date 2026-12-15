@@ -18,6 +18,8 @@ export function appHref(path: string | null | undefined): Href | null {
   if (a === 'courses') return '/courses';
   if (a === 'learn' && b && c) return { pathname: '/lesson/[course]/[lesson]', params: { course: b, lesson: c } };
   if (a === 'learn' && b) return { pathname: '/course/[slug]', params: { slug: b } };
+  if (a === 'packages' && b) return { pathname: '/package/[slug]', params: { slug: b } };
+  if (a === 'packages') return '/packages';
   if (a === 'community') return '/community';
   if (a === 'events' || a === 'workshops') return '/events';
   if (a === 'library') return '/library';

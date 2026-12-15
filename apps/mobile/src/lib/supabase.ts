@@ -1,6 +1,5 @@
 import { createClient, type Session } from '@supabase/supabase-js';
 import * as Linking from 'expo-linking';
-import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
 
 import { env } from './env';
@@ -11,6 +10,9 @@ import { secureStorage } from './secure-storage';
  * Bearer header. PKCE means every email link and OAuth redirect comes back
  * with a one-time `?code=` that only this install (which holds the verifier)
  * can exchange — a link forwarded to someone else is useless.
+ *
+ * Members sign in with a password or an emailed link only. Google sign-in was
+ * removed from the club (website and app) in December 2026.
  */
 export const supabase = createClient(env.supabaseUrl || 'https://invalid.local', env.supabaseAnonKey || 'missing', {
   auth: {
@@ -33,7 +35,7 @@ if (Platform.OS !== 'web') {
 export const MIN_PASSWORD_LENGTH = 8;
 
 /**
- * Where Supabase sends people back to. In a store/dev build this is
+ * Where Supabase sends email links (sign-in link, password reset) back to. In a store/dev build this is
  * `eternalbonds://auth/callback`; in Expo Go it is `exp://<lan-ip>:8081/--/auth/callback`.
  * Both patterns must be in Supabase → Authentication → URL Configuration.
  */
@@ -78,8 +80,8 @@ export async function sessionFromUrl(url: string): Promise<{ session: Session | 
 
   const code = params.get('code');
   if (code) {
-    // The same redirect can arrive twice (auth session result + app link).
-    // A code is single-use, so the second exchange would report a bogus error.
+    // The same link can be delivered twice (cold start + URL event). A code
+    // is single-use, so the second exchange would report a bogus error.
     if (handledCodes.has(code)) return { session: (await supabase.auth.getSession()).data.session, error: null };
     handledCodes.add(code);
     const { data, error: e } = await supabase.auth.exchangeCodeForSession(code);
@@ -92,20 +94,4 @@ export async function sessionFromUrl(url: string): Promise<{ session: Session | 
     return { session: data.session, error: e?.message ?? null };
   }
   return { session: null, error: null };
-}
-
-WebBrowser.maybeCompleteAuthSession();
-
-/** Google through Supabase, in an in-app browser tab that returns to us. */
-export async function signInWithGoogle(): Promise<{ error: string | null }> {
-  const redirectTo = authRedirectUrl();
-  const { data, error } = await supabase.auth.signInWithOAuth({
-    provider: 'google',
-    options: { redirectTo, skipBrowserRedirect: true },
-  });
-  if (error || !data.url) return { error: error?.message ?? 'Could not start Google sign-in' };
-  const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-  if (result.type !== 'success') return { error: null }; // cancelled
-  const { error: e } = await sessionFromUrl(result.url);
-  return { error: e };
 }

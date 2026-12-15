@@ -14,6 +14,13 @@ export default function CourseScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const router = useRouter();
   const q = useQuery({ queryKey: ['course', slug], queryFn: () => api.course(slug) });
+  const lockedOut = !!q.data && q.data.modules.every((m) => m.lessons.every((l) => l.locked));
+  // A course can open through a package instead of (or as well as) a tier.
+  const viaPackages = useQuery({
+    queryKey: ['packages-for-course', slug],
+    queryFn: () => api.packagesForCourse(slug),
+    enabled: lockedOut,
+  });
 
   if (q.isPending) return <Loading />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -54,8 +61,15 @@ export default function CourseScreen() {
           />
         ) : (
           <Card style={{ backgroundColor: colors.goldTint }}>
-            <T v="label">This course needs the {tierLabel(course.minTier)} membership</T>
-            <T v="small">Membership is managed on the website.</T>
+            {viaPackages.data && viaPackages.data.length > 0 ? (
+              <T v="label">
+                This course is part of {viaPackages.data.map((p) => p.title).join(', ')}
+                {course.minTier !== 'free' ? ` or the ${tierLabel(course.minTier)} membership` : ''}
+              </T>
+            ) : (
+              <T v="label">This course needs the {tierLabel(course.minTier)} membership</T>
+            )}
+            <T v="small">Memberships and packages are managed on the Eternal Bonds website.</T>
           </Card>
         )}
         {course.summaryMd ? <T v="body">{plain(course.summaryMd)}</T> : null}

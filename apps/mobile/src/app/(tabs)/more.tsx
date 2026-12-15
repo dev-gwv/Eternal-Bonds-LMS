@@ -18,6 +18,7 @@ export default function MoreScreen() {
 
   const items: Item[] = [
     { title: 'Notifications', href: '/notifications', icon: 'notifications-outline', badge: feed.data?.unread },
+    { title: 'My packages', href: '/packages', icon: 'albums-outline' },
     { title: 'Library', href: '/library', icon: 'folder-open-outline' },
     { title: 'Profile', href: '/profile', icon: 'person-outline' },
     { title: 'Settings', href: '/settings', icon: 'settings-outline' },

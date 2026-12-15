@@ -14,6 +14,8 @@ import {
   MembershipState,
   NotificationFeed,
   NotificationPrefs,
+  Package,
+  PackageDetail,
   PlaybackTicket,
   Post,
   Workshop,
@@ -146,6 +148,14 @@ export const api = {
   updateProfile: (input: { fullName: string; city: string | null }) =>
     send<{ fullName: string; city: string | null }>('PATCH', '/v1/me', input),
   membership: () => get('/v1/billing/membership', MembershipState),
+  /* Packages, read-only: the app never shows prices or a way to buy. */
+  packages: () => get('/v1/packages', list(Package)).then(items),
+  package: (slug: string) => get(`/v1/packages/${encodeURIComponent(slug)}`, PackageDetail),
+  packagesForCourse: (slug: string) =>
+    get(
+      `/v1/packages/for-course/${encodeURIComponent(slug)}`,
+      list(z.object({ slug: z.string(), title: z.string() })),
+    ).then(items),
 
   // Apple 5.1.1(v): account deletion must be reachable inside the app.
   deletionState: () => get('/v1/me/deletion', DeletionState),

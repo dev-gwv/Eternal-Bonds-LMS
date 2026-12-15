@@ -4,7 +4,7 @@ import { KeyboardAvoidingView, Platform, View } from 'react-native';
 
 import { Button, Card, Field, Row, Screen, T } from '@/components/ui';
 import { authConfigured } from '@/lib/env';
-import { sendMagicLink, sendPasswordReset, signInWithGoogle, signInWithPassword } from '@/lib/supabase';
+import { sendMagicLink, sendPasswordReset, signInWithPassword } from '@/lib/supabase';
 import { colors, space } from '@/lib/theme';
 
 type Mode = 'password' | 'link' | 'reset';
@@ -13,7 +13,7 @@ export default function SignIn() {
   const [mode, setMode] = useState<Mode>('password');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState<null | 'submit' | 'google'>(null);
+  const [busy, setBusy] = useState<null | 'submit'>(null);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
 
@@ -44,16 +44,6 @@ export default function SignIn() {
     }
   }
 
-  async function google() {
-    setError(null);
-    setBusy('google');
-    try {
-      const { error: e } = await signInWithGoogle();
-      if (e) setError(e);
-    } finally {
-      setBusy(null);
-    }
-  }
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -130,11 +120,6 @@ export default function SignIn() {
           </Row>
         </Card>
 
-        {/* iOS: App Store guideline 4.8 requires Sign in with Apple beside any
-            third-party login, so Google is Android-only until that is added. */}
-        {Platform.OS !== 'ios' ? (
-          <Button tone="secondary" title="Continue with Google" onPress={google} loading={busy === 'google'} />
-        ) : null}
 
         <T v="small" style={{ textAlign: 'center' }}>
           New here? Membership is by invitation and is set up on the website.

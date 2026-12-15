@@ -17,9 +17,10 @@ response with the shared zod schemas in `packages/contracts`.
 
 ## What is in the app
 
-* **Sign in**: email and password, an emailed sign-in link, password reset (it
-  lands on a "Choose a new password" screen), and Google (Android only, see
-  [Apple 4.8](#why-google-sign-in-is-android-only)).
+* **Sign in**: email and password, an emailed sign-in link, and password
+  reset (it lands on a "Choose a new password" screen). There is no Google
+  sign-in, matching the website since December 2026, and no sign-up: members
+  are added on the website.
 * **Home** (dashboard): stats, continue learning, upcoming workshops, leaderboard.
 * **Courses**, then a course, then the **lesson player**. The player handles
   `hls`, `mp4` and `youtube` playback tickets. It resumes where the member
@@ -28,7 +29,10 @@ response with the shared zod schemas in `packages/contracts`.
   button. Lesson resources are listed under the video.
 * **Community**: channel filter, posting, likes, comments and replies.
 * **Events**: workshops (register, cancel, join), club events (RSVP) and past workshops.
-* **More**, which holds Notifications, Library, Profile and Settings.
+* **More**, which holds Notifications, My packages, Library, Profile and Settings.
+  * **My packages**: the course packages the member owns, with their access
+    end date and courses. No prices and no way to buy. A course that is locked
+    says which package or membership opens it.
   * **Library**: files download and open in the share sheet, so the member can
     save them to Files or Drive. Links open in the in-app browser.
   * **Notifications**: tapping one opens the matching app screen.
@@ -42,9 +46,9 @@ response with the shared zod schemas in `packages/contracts`.
 The app sells nothing. Settings shows the member's tier, its end date and
 recent paid orders, plus one plain sentence: memberships and packages are
 managed on the website. There is no buy button, no price and no link to
-checkout. This matches `BILLING_MODE=web_only` on the API. Course packages are
-being built in another branch; once `packages/contracts` has a package schema,
-show the member's packages in the same read-only card in `src/app/settings.tsx`.
+checkout. This matches `BILLING_MODE=web_only` on the API. The same goes for
+packages: **My packages** lists only packages the member already owns, and the
+website's "Buy now" and payment links are never shown in the app.
 
 ---
 
@@ -65,11 +69,12 @@ You need **Bun** (already installed for this repo) and **Node 20 or newer**.
    Everything in this file is public. The anon key is meant to be shipped in
    apps, because row-level security protects the data. Never put the
    `service_role` key here.
-3. Add the app's redirect URLs to Supabase. Without them, email links and
-   Google sign-in cannot come back to the app.
+3. Add the app's redirect URLs to Supabase. Without them, email links cannot
+   come back to the app.
    1. Go to <https://supabase.com/dashboard>, then open the **Eternal Bonds** project.
    2. In the left sidebar, open **Authentication**, then **URL Configuration**.
-   3. Under **Redirect URLs**, click **Add URL** and add each of these, one at a time:
+   3. Under **Redirect URLs**, click **Add URL** and add each of these, one at a time
+      (they are for the emailed sign-in link and the password-reset link):
       * `eternalbonds://auth/callback`
       * `eternalbonds://**`
       * `exp://**` (this one is for Expo Go during development only. Remove it before you launch if you like.)
@@ -78,8 +83,6 @@ You need **Bun** (already installed for this repo) and **Node 20 or newer**.
       "Magic Link" and "Reset Password" templates should use
       `{{ .ConfirmationURL }}`. That is the default, and it is what sends the
       member back to the app.
-   6. Google needs no change. Google sends the member to Supabase, and
-      Supabase sends them on to the app.
 
 ## 2. Run on an Android phone with Expo Go (quickest)
 
@@ -308,12 +311,6 @@ and choose **Promote release**, then **Production**.
    * **Pricing and Availability**: Free.
 6. Click **Add for Review**, then **Submit to App Review**.
 
-### Why Google sign-in is Android-only
-App Store guideline **4.8** requires Sign in with Apple (or a login with the
-same privacy guarantees) in any app that offers a third-party login such as
-Google. Until Sign in with Apple is added (with `expo-apple-authentication`
-and the Apple provider in Supabase), the iOS sign-in screen offers only email
-and password, and the emailed link.
 
 ---
 

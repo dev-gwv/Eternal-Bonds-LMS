@@ -104,6 +104,8 @@ function Navigator() {
         <Stack.Screen name="profile" options={{ title: 'Profile' }} />
         <Stack.Screen name="settings" options={{ title: 'Settings' }} />
         <Stack.Screen name="post/[id]" options={{ title: 'Post' }} />
+        <Stack.Screen name="packages" options={{ title: 'My packages' }} />
+        <Stack.Screen name="package/[slug]" options={{ title: 'Package' }} />
       </Stack.Protected>
       <Stack.Protected guard={signedIn && recovering}>
         <Stack.Screen name="reset-password" options={{ title: 'New password', headerBackVisible: false }} />
