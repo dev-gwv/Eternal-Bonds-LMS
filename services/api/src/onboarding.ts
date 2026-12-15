@@ -243,7 +243,7 @@ export async function setAvatar(
     await tx.execute(sql`update users set avatar_url = ${key} where id = ${userId}::uuid`);
 
     const old = before?.avatar_url;
-    if (old && old !== key && old.startsWith('avatars/')) {
+    if (old && old !== key && old.startsWith(`avatars/${userId}/`)) {
       try {
         await storage.remove([old]);
       } catch {

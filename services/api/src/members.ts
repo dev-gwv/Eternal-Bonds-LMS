@@ -574,10 +574,13 @@ export async function existingEmails(env: Env, emails: string[]): Promise<CheckE
 /** A fresh set-password link for someone who already has an account. */
 export async function memberAccessLink(env: Env, memberId: string): Promise<MemberAccessLink> {
   const db = requireDb(env);
-  const [m] = await db.execute<{ email: string | null; full_name: string | null; phone: string | null }>(
-    sql`select email, full_name, phone from public.users where id = ${memberId}::uuid`,
+  const [m] = await db.execute<{ email: string | null; full_name: string | null; phone: string | null; role: string }>(
+    sql`select email, full_name, phone, role from public.users where id = ${memberId}::uuid`,
   );
   if (!m) throw new HttpError(404, 'Member not found');
+  // A sign-in link is the whole account. Admins reset their own password from
+  // the sign-in page; nobody hands out a link that opens Studio.
+  if (m.role === 'admin') throw new HttpError(403, 'Admins sign in themselves', 'Use "Forgot password?" on the sign-in page.');
   if (!m.email) throw new HttpError(409, 'This member has no email', 'They signed up another way.');
   return { memberId, email: m.email, fullName: m.full_name ?? m.email, phone: m.phone, link: await setPasswordLink(env, m.email) };
 }

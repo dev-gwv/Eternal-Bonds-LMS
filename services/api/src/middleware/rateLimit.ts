@@ -24,7 +24,11 @@ export function rateLimit({ limit, windowSeconds, name }: { limit: number; windo
   return createMiddleware<AppEnv>(async (c, next) => {
     const who =
       c.get('userId') ??
-      c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ??
+      // Cloudflare sets cf-connecting-ip itself; X-Forwarded-For is whatever
+      // the client sent plus what Cloudflare appended, so its first value is
+      // the caller's choice and cannot key a limit.
+      c.req.header('cf-connecting-ip') ??
+      c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() ??
       c.req.header('x-real-ip') ??
       'anon';
     const bucket = `${name}:${who}`;

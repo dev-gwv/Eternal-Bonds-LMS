@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { JOBS, createMailer, jobByKind, readEnv, runJob, testEmail } from '@ipc/worker';
 import type { AppEnv } from '../context.ts';
 import { problem } from '../lib/problem.ts';
+import { timingSafeEqual } from '../lib/video-provider.ts';
 import { getDb } from '../repo.ts';
 
 /**
@@ -19,8 +20,8 @@ export const internalRoutes = new Hono<AppEnv>()
   .use('*', async (c, next) => {
     const auth = c.req.header('authorization');
     const expected = `Bearer ${c.env.CRON_SECRET}`;
-    // Constant-time-ish: compare only after a length check, and never echo it.
-    if (!auth || auth.length !== expected.length || auth !== expected) {
+    // Constant-time, and never echoed.
+    if (!auth || !timingSafeEqual(auth, expected)) {
       return problem(c, 401, 'Not authorised', 'This endpoint requires the cron secret.');
     }
     await next();

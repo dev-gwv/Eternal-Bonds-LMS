@@ -139,12 +139,22 @@ export const learningRoutes = new Hono<AppEnv>()
       const db = needDb(c.env);
       const userId = c.get('userId')!;
       return withUser(db, userId, async (tx) => {
+        // Only on a lesson the member can open: lessons_select applies tier,
+        // package and preview, so a locked lesson reads as missing.
+        const [lesson] = await tx.execute<{ id: string }>(sql`select id from lessons where id = ${c.req.param('id')}::uuid`);
+        if (!lesson) throw new HttpError(404, 'Lesson not found');
+        // XP for the first few questions a day, so the board rewards taking
+        // part rather than posting.
+        const [today] = await tx.execute<{ n: number }>(sql`
+          select count(*)::int as n from activity_events
+          where user_id = ${userId}::uuid and kind = 'question.asked' and occurred_at > now() - interval '1 day'
+        `);
         const row = (await tx.insert(lessonQuestions).values({
           lessonId: c.req.param('id'), authorId: userId,
           bodyMd: c.req.valid('json').bodyMd, parentId: c.req.valid('json').parentId ?? null,
         }).returning())[0]!;
         await tx.insert(activityEvents).values({
-          userId, kind: 'question.asked', payload: { lessonId: c.req.param('id') }, xp: 5,
+          userId, kind: 'question.asked', payload: { lessonId: c.req.param('id') }, xp: Number(today?.n ?? 0) >= 3 ? 0 : 5,
         });
         return c.json({ id: row.id }, 201);
       });

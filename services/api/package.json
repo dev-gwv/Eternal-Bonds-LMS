@@ -17,10 +17,10 @@
     "@ipc/worker": "workspace:*",
     "@supabase/supabase-js": "^2.58.0",
     "aws4fetch": "^1.0.20",
-    "drizzle-orm": "^0.44.6",
-    "hono": "^4.10.2",
+    "drizzle-orm": "^0.45.2",
+    "hono": "^4.13.11",
     "jose": "^6.1.0",
-    "zod": "^4.1.12"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260918.1",

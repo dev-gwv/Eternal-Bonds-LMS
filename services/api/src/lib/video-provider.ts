@@ -313,7 +313,7 @@ class BunnyStream implements VideoProvider {
    */
   async verifyWebhook(rawBody: string, headers: Headers): Promise<VideoWebhookEvent | null> {
     const provided = headers.get('x-bunny-secret');
-    if (!this.env.VIDEO_WEBHOOK_SECRET || provided !== this.env.VIDEO_WEBHOOK_SECRET) return null;
+    if (!this.env.VIDEO_WEBHOOK_SECRET || !provided || !timingSafeEqual(provided, this.env.VIDEO_WEBHOOK_SECRET)) return null;
 
     const body = JSON.parse(rawBody) as { VideoGuid?: string; Status?: number };
     if (!body.VideoGuid) return null;

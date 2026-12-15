@@ -80,8 +80,13 @@ export const libraryRoutes = new Hono<AppEnv>()
       const [item] = await tx.select({ id: libraryItems.id }).from(libraryItems)
         .where(eq(libraryItems.id, c.req.param('id'))).limit(1);
       if (!item) throw new HttpError(404, 'Item not found');
+      // XP for the first open of an item only; every open still counts as activity.
+      const [earlier] = await tx.execute<{ n: number }>(sql`
+        select count(*)::int as n from activity_events
+        where user_id = ${userId}::uuid and kind = 'library.opened' and payload ->> 'itemId' = ${item.id}
+      `);
       await tx.insert(activityEvents).values({
-        userId, kind: 'library.opened', payload: { itemId: item.id }, xp: 5, minutes: 5,
+        userId, kind: 'library.opened', payload: { itemId: item.id }, xp: Number(earlier?.n ?? 0) > 0 ? 0 : 5, minutes: 5,
       });
       return c.json({ ok: true });
     });

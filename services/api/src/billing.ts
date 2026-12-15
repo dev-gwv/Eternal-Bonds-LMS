@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
 import { memberships, orders, payments, plans, users, webhookEvents, withUser } from '@ipc/db';
 import type { MembershipState, OrderTicket, Plan } from '@ipc/contracts';
 import type { Env } from './env.ts';
@@ -360,10 +360,19 @@ async function capturePayment(db: ReturnType<typeof requireDb>, entity: PaymentE
     })
     .onConflictDoNothing();
 
-  // Already paid: a duplicate capture must not extend the membership twice.
-  if (order.status === 'paid') return;
+  if (entity.currency && entity.currency.toUpperCase() !== order.currency.toUpperCase()) {
+    throw new Error(`Payment ${entity.id} is in ${entity.currency}, order expects ${order.currency}`);
+  }
 
-  await db.update(orders).set({ status: 'paid', updatedAt: new Date() }).where(eq(orders.id, order.id));
+  // Already paid: a duplicate capture must not extend the membership twice.
+  // Conditional, not read-then-write: Razorpay often sends payment.captured
+  // and order.paid within the same second, and only one of them may win.
+  const won = await db
+    .update(orders)
+    .set({ status: 'paid', updatedAt: new Date() })
+    .where(and(eq(orders.id, order.id), ne(orders.status, 'paid')))
+    .returning({ id: orders.id });
+  if (won.length === 0) return;
   if (order.packageId) {
     await db.execute(
       sql`select public.grant_package(${order.userId}::uuid, ${order.packageId}::uuid, 'razorpay', ${order.id}::uuid, null, null)`,

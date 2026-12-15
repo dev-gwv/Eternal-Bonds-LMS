@@ -122,14 +122,22 @@ function SaleRow({ sale }: { sale: LinkSale }) {
           ) : sale.memberCreated ? (
             <span className="dim">Send them their sign-in link:</span>
           ) : (
-            <span className="dim">They already have a password — a link is optional.</span>
+            /* No link for an existing account. The buyer types the email and
+               phone on Razorpay's page, so anyone could pay with a member's
+               email and their own WhatsApp number and be sent that member's
+               sign-in link. Existing members already have a way in. */
+            <span className="dim">Added to their existing account — they sign in as usual.</span>
           )}
-          <button type="button" className="btn btn-pink" disabled={busy} onClick={() => void send('whatsapp')}>
-            {busy ? 'Making link…' : 'WhatsApp'}
-          </button>
-          <button type="button" className="btn btn-soft" disabled={busy} onClick={() => void send('copy')}>
-            Copy message
-          </button>
+          {sale.memberCreated && (
+            <>
+              <button type="button" className="btn btn-pink" disabled={busy} onClick={() => void send('whatsapp')}>
+                {busy ? 'Making link…' : 'WhatsApp'}
+              </button>
+              <button type="button" className="btn btn-soft" disabled={busy} onClick={() => void send('copy')}>
+                Copy message
+              </button>
+            </>
+          )}
         </div>
       )}
 

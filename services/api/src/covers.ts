@@ -38,6 +38,25 @@ export const isCoverKind = (v: string): v is CoverKind => v in COVERABLE;
 const MIME_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' } as const;
 export type CoverMime = keyof typeof MIME_EXT;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Ids arrive from the path; only a uuid may become part of a storage key. */
+function checkId(id: string) {
+  if (!UUID.test(id)) throw new HttpError(404, 'Nothing to put a cover on');
+}
+
+/**
+ * A cover key must be one this endpoint handed out for this very row. Without
+ * the check, a member could name any object in the bucket (a paid library
+ * file, another member's certificate) as their insight's cover and be
+ * given a fresh signed link to it, and so would everyone who opens it.
+ */
+function checkKey(kind: CoverKind, id: string, key: string) {
+  const prefix = `${COVERABLE[kind].prefix}/${id}/`;
+  const rest = key.startsWith(prefix) ? key.slice(prefix.length) : '';
+  if (!/^[0-9a-f-]{36}\.(jpg|png|webp)$/i.test(rest)) throw new HttpError(422, 'That is not an uploaded cover');
+}
+
 const requireDb = (env: Env) => {
   const db = getDb(env);
   if (!db) throw new HttpError(503, 'Needs a database');
@@ -54,10 +73,22 @@ const requireDb = (env: Env) => {
  */
 export async function coverTicket(
   env: Env,
+  userId: string,
   kind: CoverKind,
   id: string,
   mime: CoverMime,
 ): Promise<{ key: string; url: string; token: string | null; method: 'PUT' }> {
+  checkId(id);
+  // Only someone who may change this row gets an upload slot for it: a no-op
+  // update, as the caller, so the table's own write policy decides.
+  const db = getDb(env);
+  if (db) {
+    const table = COVERABLE[kind].table;
+    const rows = await withUser(db, userId, (tx) =>
+      tx.execute(sql`update ${sql.raw(`public.${table}`)} set cover_key = cover_key where id = ${id}::uuid returning id`),
+    );
+    if (rows.length === 0) throw new HttpError(404, 'Nothing to put a cover on');
+  }
   const key = `${COVERABLE[kind].prefix}/${id}/${crypto.randomUUID()}.${MIME_EXT[mime]}`;
   const { url, token } = await createStorage(env).signedUploadUrl(key);
   return { key, url, token, method: 'PUT' };
@@ -81,6 +112,8 @@ export async function setCover(
   id: string,
   key: string | null,
 ): Promise<{ coverUrl: string | null }> {
+  checkId(id);
+  if (key !== null) checkKey(kind, id, key);
   const db = requireDb(env);
   const table = COVERABLE[kind].table;
 

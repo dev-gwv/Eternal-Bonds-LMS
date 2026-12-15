@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+/** A link members click. Only http(s): z.url() alone accepts javascript: and data:,
+ *  which run on our origin when opened. */
+export const webUrl = z.url({ protocol: /^https?$/ }).max(2000);
+
 /* Plain-language validation messages. Zod's defaults ("Too small: expected
    string to have >=3 characters") were reaching forms verbatim. A message set
    on a rule (e.g. a .regex hint) still wins. */
@@ -181,7 +185,7 @@ export const LibraryItemInput = z
     title: z.string().trim().min(2).max(200),
     minTier: Tier,
     /** Set for a link. Mutually exclusive with `storageKey`. */
-    externalUrl: z.url().max(2000).nullable().default(null),
+    externalUrl: webUrl.nullable().default(null),
     /** Set for a hosted file, after the upload ticket has been used. */
     storageKey: z.string().max(500).nullable().default(null),
     mime: z.string().max(120).nullable().default(null),
@@ -539,7 +543,7 @@ export const WorkshopInput = z.object({
   endsAt: z.iso.datetime(),
   platform: Workshop.shape.platform,
   minTier: Tier,
-  joinUrl: z.string().url().nullable().default(null),
+  joinUrl: webUrl.nullable().default(null),
   recurring: z.boolean().default(false),
   capacity: z.int().positive().max(100000).nullable().default(null),
 }).refine((w) => Date.parse(w.endsAt) > Date.parse(w.startsAt), {
@@ -1187,7 +1191,7 @@ export const EventInput = z.object({
   descriptionMd: z.string().max(8000).nullable().default(null),
   startsAt: z.iso.datetime(),
   endsAt: z.iso.datetime(),
-  joinUrl: z.string().url().nullable().default(null),
+  joinUrl: webUrl.nullable().default(null),
   minTier: Tier.default('free'),
   isFeaturedSession: z.boolean().default(false),
   insightIds: z.array(z.uuid()).max(10).default([]),

@@ -143,15 +143,25 @@ async function finishSale(env: Env, paymentId: string, opts: { method?: string |
     values (${order!.id}::uuid, ${sale.payment_id}, ${sale.amount_paise}, ${sale.currency}, 'captured', ${opts.method ?? null}, now())
     on conflict (provider_payment_id) do nothing
   `);
-  await db.execute(sql`
-    select public.grant_package(${memberId}::uuid, ${sale.package_id}::uuid, 'razorpay', ${order!.id}::uuid,
-                                ${opts.adminId ?? null}::uuid, ${`Razorpay payment ${sale.payment_id}`})
-  `);
-  await db.execute(sql`
+  // Claimed before granting, and only if nobody else has: payment.captured
+  // and payment_link.paid arrive together, and each would otherwise extend
+  // the package from the other's expiry.
+  const claimed = await db.execute<{ id: string }>(sql`
     update link_sales set status = 'done', error = null, member_id = ${memberId}::uuid, order_id = ${order!.id}::uuid,
            member_created = ${created}, updated_at = now()
-    where id = ${sale.id}::uuid
+    where id = ${sale.id}::uuid and status <> 'done'
+    returning id
   `);
+  if (claimed.length === 0) return;
+  try {
+    await db.execute(sql`
+      select public.grant_package(${memberId}::uuid, ${sale.package_id}::uuid, 'razorpay', ${order!.id}::uuid,
+                                  ${opts.adminId ?? null}::uuid, ${`Razorpay payment ${sale.payment_id}`})
+    `);
+  } catch (error) {
+    await wait('needs_review', `Could not give the package: ${error instanceof Error ? error.message : String(error)}`);
+    throw error;
+  }
 }
 
 /* ── Studio ───────────────────────────────────────────────────────────── */

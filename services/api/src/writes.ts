@@ -220,11 +220,17 @@ export async function saveProgress(
       });
 
     if (input.completed) {
+      // XP once per lesson. The player reports completion on every save after
+      // the end, and re-watching is welcome but is not new learning.
+      const [earlier] = await tx.execute<{ n: number }>(sql`
+        select count(*)::int as n from activity_events
+        where user_id = ${userId}::uuid and kind = 'lesson.completed' and payload ->> 'lessonId' = ${lessonId}
+      `);
       await tx.insert(activityEvents).values({
         userId,
         kind: 'lesson.completed',
         payload: { lessonId, courseId: course.courseId },
-        xp: 50,
+        xp: Number(earlier?.n ?? 0) > 0 ? 0 : 50,
         minutes: Math.round(input.watchedSeconds / 60),
       });
     } else if (input.watchedSeconds > 0) {

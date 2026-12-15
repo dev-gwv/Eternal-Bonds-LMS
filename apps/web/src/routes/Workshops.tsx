@@ -8,6 +8,12 @@ import { NextUp } from '../shared/ui/NextUp.tsx';
 import { LoadingLabel, Skeleton, SkeletonRow } from '../shared/ui/Skeleton.tsx';
 import { Card, Chip, Dropdown, Icon } from '../shared/ui/primitives.tsx';
 
+/** Opens a join link only if it is a web address: window.open runs a
+    javascript: URL on our own origin, which React's href guard does not cover. */
+function openLink(url: string | null) {
+  if (url && /^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener,noreferrer');
+}
+
 function groupByDay(items: Workshop[]) {
   const groups = new Map<string, Workshop[]>();
   for (const w of items) {
@@ -61,7 +67,7 @@ function WorkshopRow({ workshop, onToggle, busy }: { workshop: Workshop; onToggl
         type="button"
         className={workshop.registered ? 'btn btn-green btn-sq' : 'btn btn-pink btn-sq'}
         disabled={busy}
-        onClick={() => (workshop.registered ? window.open(workshop.joinUrl ?? '#', '_blank') : onToggle(true))}
+        onClick={() => (workshop.registered ? openLink(workshop.joinUrl) : onToggle(true))}
       >
         {busy ? '…' : workshop.registered ? 'Join' : 'Register'}
       </button>
