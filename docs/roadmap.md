@@ -44,6 +44,24 @@ Missing, most important first:
 
 Each customer signs up and gets their own academy: their own brand, courses, packages, members and payments. Eternal Bonds becomes tenant #1.
 
+### C0. Architecture choice: shared multi-tenant vs a copy per client
+
+| | Shared multi-tenant (pool) | Automated copy per client (silo, "instances") |
+| --- | --- | --- |
+| New client goes live | Instant (a new row) | 5–10 min automated provisioning |
+| Running cost per client | ~$0 extra; platform ~$50/month total | ~$25–45/month each, even with no members |
+| Updates | Deploy once, everyone gets it | Roll out to N copies, migrate N databases; failures leave clients on old versions |
+| Data isolation | Database rules (RLS) + automated cross-academy tests | Physically separate databases |
+| One client's spike or bug | Can affect others (needs per-academy limits) | Only that client |
+| Per-client custom code | Settings and feature flags only | Possible, but copies drift apart |
+| Monitoring, backups, support | One system | N systems |
+| Platform-wide features (marketplace, cross-academy analytics) | Easy | Hard |
+| Best for | Many small/medium academies | A few large clients needing separation or data residency |
+
+**TagMango (checked 2026-11-21) is shared multi-tenant.** A creator's custom domain (e.g. `learn.indiaphotographersclub.in`) is a CNAME to one shared server, `wlserver.tagmango.com` (AWS Mumbai, nginx + Caddy for automatic SSL on custom domains, Node/Express). Every creator's site calls the same API, `api-prod-new.tagmango.com`. The site tells creators apart by domain. Video is VdoCipher (DRM), payments Razorpay. Branded Android/iOS apps per creator are separate store builds on the same backend (a paid setup, ~₹1,00,000 reported).
+
+**Chosen direction:** shared multi-tenant like TagMango (C1–C5), plus an optional "dedicated instance" premium plan built from the same code for clients who need full separation.
+
 ### C1. Data and isolation (the biggest and most careful phase)
 - New `organizations` table (name, slug, branding, plan, status).
 - `org_id` on every academy-owned table: courses, packages, plans, orders, cohorts, posts, journeys, notifications, and so on.
