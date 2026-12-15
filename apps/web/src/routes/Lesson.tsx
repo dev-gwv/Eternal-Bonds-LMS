@@ -148,8 +148,11 @@ export function LessonPage() {
     return (
       <Page>
         <Card>
-          <span style={{ fontSize: 13, fontWeight: 600 }}>Lesson not found</span>
-          <Link to="/courses" style={{ fontSize: 12 }}>Back to courses</Link>
+          <span style={{ fontSize: 13, fontWeight: 600 }}>This lesson is not open to you</span>
+          <span style={{ fontSize: 12 }} className="muted">
+            It may be part of a course on another plan or in a package, or it may have moved.
+          </span>
+          <Link to="/courses/$slug" params={{ slug: courseSlug }} style={{ fontSize: 12 }}>See the course</Link>
         </Card>
       </Page>
     );
@@ -228,7 +231,9 @@ export function LessonPage() {
 
           {playback.isError && (
             <div className="callout" style={{ background: 'var(--soft)', color: 'var(--red)' }}>
-              {playback.error.message}
+              {(playback.error as { status?: number }).status === 409
+                ? 'The video for this lesson has not been added yet. Check back soon.'
+                : playback.error.message}
             </div>
           )}
           </>

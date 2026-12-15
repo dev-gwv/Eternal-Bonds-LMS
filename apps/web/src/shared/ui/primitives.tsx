@@ -263,6 +263,13 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   chevron: <path d="m6 9 6 6 6-6" />,
+  'chevron-up': <path d="m18 15-6-6-6 6" />,
+  x: (
+    <>
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </>
+  ),
   bookmark: <path d="M6 4h12v17l-6-4.2L6 21z" />,
   flag: (
     <>
@@ -389,6 +396,13 @@ const paths: Record<string, ReactNode> = {
       <rect x="14" y="3" width="7" height="7" rx="1.6" />
       <rect x="3" y="14" width="7" height="7" rx="1.6" />
       <rect x="14" y="14" width="7" height="7" rx="1.6" />
+    </>
+  ),
+  package: (
+    <>
+      <path d="M21 8 12 3 3 8v8l9 5 9-5z" />
+      <path d="m3 8 9 5 9-5" />
+      <path d="M12 13v8" />
     </>
   ),
   cloud: <path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4.5 4.5 0 0 1-.5 9.5z" />,

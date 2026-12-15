@@ -71,6 +71,10 @@ const lazyPage = <T extends object>(loader: () => Promise<T>, name: keyof T) =>
 const CommunityPage = lazyPage(() => import('../routes/Community.tsx'), 'CommunityPage');
 const CourseResumePage = lazyPage(() => import('../routes/CourseResume.tsx'), 'CourseResumePage');
 const CoursesPage = lazyPage(() => import('../routes/Courses.tsx'), 'CoursesPage');
+const PackagePage = lazyPage(() => import('../routes/Packages.tsx'), 'PackagePage');
+const PackagesIndexPage = lazyPage(() => import('../routes/Packages.tsx'), 'PackagesIndexPage');
+const AdminPackagesPage = lazyPage(() => import('../routes/admin/Packages.tsx'), 'AdminPackagesPage');
+const AdminPackageEditorPage = lazyPage(() => import('../routes/admin/Packages.tsx'), 'AdminPackageEditorPage');
 const LessonPage = lazyPage(() => import('../routes/Lesson.tsx'), 'LessonPage');
 const LibraryPage = lazyPage(() => import('../routes/Library.tsx'), 'LibraryPage');
 const MemberPage = lazyPage(() => import('../routes/Member.tsx'), 'MemberPage');
@@ -96,12 +100,14 @@ const MembersPage = lazyPage(() => import('../routes/admin/Members.tsx'), 'Membe
 const SettingsProfilePage = lazyPage(() => import('../routes/Settings.tsx'), 'SettingsProfilePage');
 const SettingsNotificationsPage = lazyPage(() => import('../routes/Settings.tsx'), 'SettingsNotificationsPage');
 const SettingsPrivacyPage = lazyPage(() => import('../routes/Settings.tsx'), 'SettingsPrivacyPage');
+const SettingsPasswordPage = lazyPage(() => import('../routes/Settings.tsx'), 'SettingsPasswordPage');
 const WelcomePage = lazyPage(() => import('../routes/Welcome.tsx'), 'WelcomePage');
 const JourneysPage = lazyPage(() => import('../routes/Journeys.tsx'), 'JourneysPage');
 const JourneyDetailPage = lazyPage(() => import('../routes/Journeys.tsx'), 'JourneyDetailPage');
 const AdminJourneysPage = lazyPage(() => import('../routes/admin/Journeys.tsx'), 'AdminJourneysPage');
 const AdminJourneyBuilderPage = lazyPage(() => import('../routes/admin/Journeys.tsx'), 'AdminJourneyBuilderPage');
 const RevenuePage = lazyPage(() => import('../routes/admin/Revenue.tsx'), 'RevenuePage');
+const CostsPage = lazyPage(() => import('../routes/admin/Costs.tsx'), 'CostsPage');
 const CohortsPage = lazyPage(() => import('../routes/admin/Cohorts.tsx'), 'CohortsPage');
 const CohortDetailPage = lazyPage(() => import('../routes/admin/CohortDetail.tsx'), 'CohortDetailPage');
 const MemberDetailPage = lazyPage(() => import('../routes/admin/MemberDetail.tsx'), 'MemberDetailPage');
@@ -171,6 +177,11 @@ const settingsMembershipRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings/membership',
   component: MembershipPage,
+});
+const settingsPasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings/password',
+  component: SettingsPasswordPage,
 });
 const settingsPrivacyRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -290,6 +301,11 @@ const revenueRoute = createRoute({
   path: '/admin/revenue',
   component: RevenuePage,
 });
+const costsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/costs',
+  component: CostsPage,
+});
 const cohortsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin/cohorts',
@@ -339,7 +355,32 @@ const adminChallengesRoute = createRoute({
   component: AdminChallengesPage,
 });
 
+const packagesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/packages',
+  component: PackagesIndexPage,
+});
+const packageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/packages/$slug',
+  component: PackagePage,
+});
+const adminPackagesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/packages',
+  component: AdminPackagesPage,
+});
+const adminPackageEditorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/packages/$id',
+  component: AdminPackageEditorPage,
+});
+
 const routeTree = rootRoute.addChildren([
+  packagesRoute,
+  packageRoute,
+  adminPackagesRoute,
+  adminPackageEditorRoute,
   dashboardRoute,
   communityRoute,
   workshopsRoute,
@@ -352,6 +393,7 @@ const routeTree = rootRoute.addChildren([
   settingsRoute,
   settingsNotificationsRoute,
   settingsMembershipRoute,
+  settingsPasswordRoute,
   settingsPrivacyRoute,
   accountRoute,
   membershipRedirectRoute,
@@ -376,6 +418,7 @@ const routeTree = rootRoute.addChildren([
   adminJourneysRoute,
   adminJourneyBuilderRoute,
   revenueRoute,
+  costsRoute,
   cohortsRoute,
   cohortDetailRoute,
   courseBuilderRoute,

@@ -1,3 +1,4 @@
+import { tierLabel } from '../../shared/format.ts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
@@ -8,6 +9,9 @@ import { PageHeader, Page } from '../../shared/layout/AppShell.tsx';
 import { Avatar, Card, Chip, EmptyState, Icon } from '../../shared/ui/primitives.tsx';
 import { LoadingLabel, SkeletonRow } from '../../shared/ui/Skeleton.tsx';
 import { ErrorNote, Toolbar } from './studio-ui.tsx';
+import { AddMemberCard } from './AddMember.tsx';
+import { ImportMembersCard } from './ImportMembers.tsx';
+import { OnlineSalesCard } from './OnlineSales.tsx';
 
 /**
  * The roster.
@@ -56,8 +60,8 @@ function MemberRow({ m }: { m: AdminMember }) {
       <Avatar initials={m.initials} size={34} tone={m.suspended ? 'grey' : 'blue'} />
 
       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-          <span style={{ fontSize: 12, fontWeight: 600 }}>{m.fullName}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 7, minHeight: 20 }}>
+          <span style={{ fontSize: 12.5, fontWeight: 600 }}>{m.fullName}</span>
           {m.suspended && <Chip tone="pink">Suspended</Chip>}
           {m.role === 'admin' && <Chip tone="blue">Admin</Chip>}
         </span>
@@ -78,16 +82,18 @@ function MemberRow({ m }: { m: AdminMember }) {
         {m.lastSeenAt ? relativeTime(m.lastSeenAt) : 'never'}
       </span>
 
-      <span style={{ width: 104, textAlign: 'right' }}>
+      <span className="row-status" style={{ width: 104, textAlign: 'right' }}>
         <Chip tone={risk.tone === 'grey' ? undefined : risk.tone}>{risk.label}</Chip>
       </span>
-      <Chip>{m.tier}</Chip>
+      <span className="row-tier"><Chip>{tierLabel(m.tier)}</Chip></span>
     </Link>
   );
 }
 
 export function MembersPage() {
   const [risk, setRisk] = useState('all');
+  const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
 
@@ -111,6 +117,19 @@ export function MembersPage() {
         back="/admin"
         crumbs={[{ label: 'Studio', to: '/admin' }, { label: 'Members' }]}
         actions={
+          <Toolbar>
+          {!importing && (
+            <button type="button" className="btn btn-soft" onClick={() => { setImporting(true); setAdding(false); }}>
+              <Icon name="upload" size={13} />
+              Import CSV
+            </button>
+          )}
+          {!adding && (
+            <button type="button" className="btn btn-pink" onClick={() => { setAdding(true); setImporting(false); }}>
+              <Icon name="plus" size={13} />
+              Add member
+            </button>
+          )}
           <div className="search" style={{ width: 'clamp(180px, 22vw, 300px)' }}>
             <input
               type="search"
@@ -121,8 +140,13 @@ export function MembersPage() {
             />
             <Icon name="search" size={15} strokeWidth={2} color="var(--ink-2)" />
           </div>
+          </Toolbar>
         }
       />
+
+      {adding && <AddMemberCard onDone={() => setAdding(false)} />}
+      {importing && <ImportMembersCard onDone={() => setImporting(false)} />}
+      <OnlineSalesCard />
 
       <ErrorNote error={roster.error} />
 

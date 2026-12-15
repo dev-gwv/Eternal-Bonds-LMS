@@ -151,7 +151,7 @@ export function AdminJourneysPage() {
           <EmptyState
             icon="chart"
             title="No journeys yet"
-            hint="Eighteen courses in a grid asks the newest member to design their own syllabus. A journey answers it for them."
+            hint="A grid of courses asks the newest member to design their own syllabus. A journey answers it for them."
           />
         </Card>
       )}
@@ -370,7 +370,7 @@ export function AdminJourneyBuilderPage() {
               {j.steps.map((s, i) => (
                 <div key={s.id} className="card-row" style={{ gap: 11 }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <IconButton icon="chevron" label="Move up" disabled={i === 0} onClick={() => move(i, i - 1)} />
+                    <IconButton icon="chevron-up" label="Move up" disabled={i === 0} onClick={() => move(i, i - 1)} />
                     <IconButton
                       icon="chevron"
                       label="Move down"

@@ -64,34 +64,47 @@ export async function reprocessWebhooks(db: Db) {
     limit 20
   `);
 
-  // Razorpay payments are the only kind worth replaying blind: the effect is
-  // idempotent (grant_membership extends from the later of now and the current
-  // expiry, and a paid order short-circuits), so a double run is harmless.
+  // Only a captured payment is replayed, and only with the checks the webhook
+  // itself makes: the full amount, in the order's currency. A row that errored
+  // because the payment was short must stay unpaid, not be granted on retry.
+  // The update is conditional on the order not being paid yet, so two runs (or
+  // the retry racing a late webhook) grant once.
   let regranted = 0;
   for (const event of stuck) {
     if (event.provider !== 'razorpay') continue;
-    const applied = await db.execute<{ id: string }>(sql`
-      with target as (
-        select o.id, o.user_id, o.plan_id
-        from webhook_events w
-        join orders o
-          on o.provider_order_id = w.payload -> 'payload' -> 'payment' -> 'entity' ->> 'order_id'
-          or o.id::text = w.payload -> 'payload' -> 'payment' -> 'entity' -> 'notes' ->> 'orderId'
-        where w.id = ${event.id} and o.status <> 'paid'
+    if (event.event_type !== 'payment.captured' && event.event_type !== 'order.paid') {
+      await db.execute(sql`update webhook_events set processed_at = now() where id = ${event.id}`);
+      continue;
+    }
+    const applied = await db.execute<{ id: string; user_id: string; plan_id: string | null; package_id: string | null }>(sql`
+      with pay as (
+        select w.payload -> 'payload' -> 'payment' -> 'entity' as e
+        from webhook_events w where w.id = ${event.id}
       ),
-      paid as (
-        update orders set status = 'paid', updated_at = now()
-        where id in (select id from target)
-        returning id, user_id, plan_id
+      target as (
+        select o.id
+        from pay
+        join orders o
+          on o.provider_order_id = pay.e ->> 'order_id'
+          or o.id::text = pay.e -> 'notes' ->> 'orderId'
+        where o.status <> 'paid'
+          and coalesce(pay.e ->> 'status', 'captured') = 'captured'
+          and (pay.e ->> 'amount')::bigint >= o.amount_paise
+          and upper(coalesce(pay.e ->> 'currency', o.currency)) = upper(o.currency)
       )
-      select id from paid
+      update orders set status = 'paid', updated_at = now()
+      where id in (select id from target) and status <> 'paid'
+      returning id, user_id, plan_id, package_id
     `);
 
     for (const order of applied) {
-      await db.execute(sql`
-        select public.grant_membership(o.user_id, o.plan_id, 'razorpay-retry')
-        from orders o where o.id = ${order.id}
-      `);
+      if (order.package_id) {
+        await db.execute(sql`
+          select public.grant_package(${order.user_id}::uuid, ${order.package_id}::uuid, 'razorpay', ${order.id}::uuid, null, null)
+        `);
+      } else if (order.plan_id) {
+        await db.execute(sql`select public.grant_membership(${order.user_id}::uuid, ${order.plan_id}, 'razorpay-retry')`);
+      }
       regranted += 1;
     }
 

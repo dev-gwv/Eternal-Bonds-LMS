@@ -83,6 +83,8 @@ const SECTIONS: { to: string; label: string; icon: string; owns: string[]; sub: 
       { to: '/courses', label: 'All courses', icon: 'courses' },
     ],
   },
+  // Its own page, not a shelf on Courses: what a member owns, and what they can buy.
+  { to: '/packages', label: 'Packages', icon: 'package', owns: [], sub: [] },
   // No rail on the Library yet: its categories are in-page rather than routes.
   // It gets one when it gains sub-pages — the alternative is inventing links
   // that go nowhere.

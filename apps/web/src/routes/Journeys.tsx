@@ -176,7 +176,7 @@ export function JourneysPage() {
         tone="gold"
         eyebrow="Journeys · Where to start"
         title="One path at a time."
-        sub="Eighteen courses is a library. A journey is a route through it — a named outcome, and the courses behind it in the order that works."
+        sub="The course list is a library. A journey is a route through it — a named outcome, and the courses behind it in the order that works."
       />
 
       {journeys.isPending && (
@@ -372,7 +372,7 @@ export function JourneyDetailPage() {
       {!j.following && j.progress < 100 && (
         <div className="callout">
           You are not on this path yet. Picking it puts it on your dashboard and keeps one route in front of you
-          instead of eighteen courses — it locks nothing, and you can drop it whenever.
+          instead of the whole course list — it locks nothing, and you can drop it whenever.
         </div>
       )}
 

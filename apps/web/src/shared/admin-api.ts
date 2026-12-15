@@ -6,6 +6,18 @@ import {
   AdminOverview,
   AdminMemberDetail,
   AdminMemberPage,
+  MemberAccessLink,
+  MemberAccess,
+  type GiveCoursesInput,
+  type AddMemberInput,
+  ImportMembersResult,
+  LinkSale,
+  type ResolveSaleInput,
+  CheckEmailsResult,
+  type ImportMembersInput,
+  Costs,
+  type CostSettingsInput,
+  type ExpenseInput,
   AdminWorkshop,
   AdminQuizQuestion,
   Challenge,
@@ -14,6 +26,11 @@ import {
   CohortDetail,
   Journey,
   JourneyDetail,
+  Package,
+  PackageDetail,
+  PackageGrant,
+  type GrantPackageInput,
+  type PackageInput,
   LibraryCategory,
   LibraryItem,
   Revenue,
@@ -100,6 +117,9 @@ async function call<T>(
   return options.schema ? options.schema.parse(json) : (json as T);
 }
 
+/** For modules that talk to admin endpoints of their own (the R2 uploader). */
+export const adminCall = call;
+
 const list = <T>(item: z.ZodType<T>) => z.object({ items: z.array(item) });
 
 export const adminApi = {
@@ -173,6 +193,27 @@ export const adminApi = {
     return call('GET', `/v1/admin/members?${p}`, { schema: AdminMemberPage });
   },
   member: (id: string) => call('GET', `/v1/admin/members/${id}`, { schema: AdminMemberDetail }),
+  costs: (opts: { month?: string; refresh?: boolean } = {}) => {
+    const p = new URLSearchParams();
+    if (opts.month) p.set('month', opts.month);
+    if (opts.refresh) p.set('refresh', '1');
+    return call('GET', `/v1/admin/costs?${p}`, { schema: Costs });
+  },
+  addExpense: (body: ExpenseInput) => call<void>('POST', '/v1/admin/costs/expenses', { body }),
+  updateExpense: (id: string, body: ExpenseInput) => call<void>('PUT', `/v1/admin/costs/expenses/${id}`, { body }),
+  deleteExpense: (id: string) => call<void>('DELETE', `/v1/admin/costs/expenses/${id}`),
+  saveCostSettings: (body: CostSettingsInput) => call<void>('PUT', '/v1/admin/costs/settings', { body }),
+  addMember: (body: AddMemberInput) => call('POST', '/v1/admin/members', { body, schema: MemberAccessLink }),
+  sales: () => call('GET', '/v1/admin/sales', { schema: list(LinkSale) }).then((r) => r.items),
+  resolveSale: (id: string, body: ResolveSaleInput) => call<void>('POST', `/v1/admin/sales/${id}/resolve`, { body }),
+  markSaleSent: (id: string) => call<void>('POST', `/v1/admin/sales/${id}/sent`),
+  importMembers: (body: ImportMembersInput) => call('POST', '/v1/admin/members/import', { body, schema: ImportMembersResult }),
+  checkEmails: (emails: string[]) => call('POST', '/v1/admin/members/import/check', { body: { emails }, schema: CheckEmailsResult }),
+  memberAccess: (id: string) => call('GET', `/v1/admin/members/${id}/access`, { schema: MemberAccess }),
+  giveCourses: (id: string, body: GiveCoursesInput) =>
+    call('POST', `/v1/admin/members/${id}/courses`, { body, schema: MemberAccess }),
+  revokeCourseGrant: (grantId: string) => call<void>('DELETE', `/v1/admin/members/course-grants/${grantId}`),
+  memberAccessLink: (id: string) => call('POST', `/v1/admin/members/${id}/access-link`, { schema: MemberAccessLink }),
   grantTier: (id: string, body: GrantTier) =>
     call('POST', `/v1/admin/members/${id}/tier`, { body, schema: AdminMemberDetail }),
   setSuspended: (id: string, body: SetSuspended) =>
@@ -211,6 +252,25 @@ export const adminApi = {
   reorderJourneySteps: (id: string, ids: string[]) =>
     call<void>('POST', `/v1/admin/journeys/${id}/steps/order`, { body: { ids } }),
   removeJourneyStep: (stepId: string) => call<void>('DELETE', `/v1/admin/journeys/steps/${stepId}`),
+
+  /* Packages: bundles of courses sold on their own. */
+  packages: () => call('GET', '/v1/admin/packages', { schema: list(Package) }).then((r) => r.items),
+  package: (id: string) => call('GET', `/v1/admin/packages/${id}`, { schema: PackageDetail }),
+  createPackage: (body: PackageInput) => call('POST', '/v1/admin/packages', { body, schema: PackageDetail }),
+  updatePackage: (id: string, body: PackageInput) =>
+    call('PATCH', `/v1/admin/packages/${id}`, { body, schema: PackageDetail }),
+  deletePackage: (id: string) => call<void>('DELETE', `/v1/admin/packages/${id}`),
+  setPackageCourses: (id: string, courseIds: string[]) =>
+    call('PUT', `/v1/admin/packages/${id}/courses`, { body: { courseIds }, schema: PackageDetail }),
+  packageGrants: (filter: { packageId?: string; memberId?: string }) =>
+    call(
+      'GET',
+      `/v1/admin/packages/grants?${new URLSearchParams(filter as Record<string, string>).toString()}`,
+      { schema: list(PackageGrant) },
+    ).then((r) => r.items),
+  grantPackage: (id: string, body: GrantPackageInput) =>
+    call('POST', `/v1/admin/packages/${id}/grants`, { body, schema: PackageGrant }),
+  revokePackageGrant: (grantId: string) => call<void>('DELETE', `/v1/admin/packages/grants/${grantId}`),
 
   /* Challenges — a prompt with a deadline. Entries are wins, so there is
      nothing here for managing them; moderation already covers that. */
@@ -292,7 +352,7 @@ export async function fetchViewer(): Promise<Viewer> {
     return await call('GET', '/v1/me/viewer', { schema: Viewer });
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
-      return { userId: null, role: 'member', tier: 'free', canAuthor: false, videoProvider: 'none' };
+      return { userId: null, role: 'member', tier: 'free', canAuthor: false, videoProvider: 'none', r2Uploads: false };
     }
     throw error;
   }

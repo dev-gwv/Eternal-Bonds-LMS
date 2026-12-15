@@ -58,6 +58,17 @@ const BaseEnvSchema = z.object({
   /** This API's own public origin — the OAuth redirect and media links point here. */
   PUBLIC_API_URL: z.string().default('http://localhost:8080'),
 
+  /* Cloudflare R2 (lib/r2.ts). Lesson videos upload straight from the browser
+     to this bucket; the club's VPS transcodes them to HLS in the same bucket.
+     All empty = the "Upload video" button does not appear. */
+  R2_ACCOUNT_ID: z.string().default(''),
+  /** An R2 API token's S3 credentials, scoped to the one bucket. */
+  R2_ACCESS_KEY_ID: z.string().default(''),
+  R2_SECRET_ACCESS_KEY: z.string().default(''),
+  R2_BUCKET: z.string().default('eb-videos'),
+  /** The VPS transcoder sends this as a bearer token. 32+ random characters. */
+  TRANSCODER_SECRET: z.string().default(''),
+
   /* Payments. Razorpay is web-only by design — see PLAN §7 for why the store
      builds ship with BILLING_MODE=web_only. */
   BILLING_MODE: z.enum(['web_only', 'razorpay']).default('web_only'),
@@ -67,10 +78,16 @@ const BaseEnvSchema = z.object({
 
   /* Outbound mail. Without a provider the worker logs what it would have sent,
      which is the right behaviour on a laptop and visible in production. */
-  EMAIL_PROVIDER: z.enum(['resend', 'console']).default('console'),
+  EMAIL_PROVIDER: z.enum(['resend', 'smtp', 'console']).default('console'),
   EMAIL_API_KEY: z.string().default(''),
   EMAIL_FROM: z.string().default('Eternal Bonds <no-reply@example.com>'),
   EMAIL_REPLY_TO: z.string().default(''),
+  /* SMTP (EMAIL_PROVIDER=smtp): Google Workspace by default. SMTP_PASSWORD
+     is a Google *app password*, never the account's own password. */
+  SMTP_HOST: z.string().default('smtp.gmail.com'),
+  SMTP_PORT: z.coerce.number().default(465),
+  SMTP_USER: z.string().default(''),
+  SMTP_PASSWORD: z.string().default(''),
 
   /* Push. FCM HTTP v1 needs a service account; APNs rides on FCM. */
   PUSH_PROVIDER: z.enum(['fcm', 'console']).default('console'),

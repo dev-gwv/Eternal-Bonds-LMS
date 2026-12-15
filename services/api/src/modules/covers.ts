@@ -46,7 +46,7 @@ export const coverRoutes = new Hono<AppEnv>()
     requireAuth,
     zValidator('json', z.object({ mime: z.enum(['image/jpeg', 'image/png', 'image/webp']) }), invalid as never),
     async (c) =>
-      c.json(await coverTicket(c.env, kindOf(c.req.param('kind')), c.req.param('id'), c.req.valid('json').mime)),
+      c.json(await coverTicket(c.env, who(c), kindOf(c.req.param('kind')), c.req.param('id'), c.req.valid('json').mime)),
   )
   .put(
     '/:kind/:id',

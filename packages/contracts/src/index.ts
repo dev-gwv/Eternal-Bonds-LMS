@@ -1,5 +1,33 @@
 import { z } from 'zod';
 
+/** A link members click. Only http(s): z.url() alone accepts javascript: and data:,
+ *  which run on our origin when opened. */
+export const webUrl = z.url({ protocol: /^https?$/ }).max(2000);
+
+/* Plain-language validation messages. Zod's defaults ("Too small: expected
+   string to have >=3 characters") were reaching forms verbatim. A message set
+   on a rule (e.g. a .regex hint) still wins. */
+z.config({
+  customError: (iss) => {
+    if (iss.code === 'too_small' && iss.origin === 'string') {
+      return Number(iss.minimum) <= 1 ? 'Required' : `Use at least ${iss.minimum} characters`;
+    }
+    if (iss.code === 'too_big' && iss.origin === 'string') return `Keep it under ${Number(iss.maximum) + 1} characters`;
+    if (iss.code === 'too_small' && iss.origin === 'array') return Number(iss.minimum) <= 1 ? 'Add at least one' : `Add at least ${iss.minimum}`;
+    if (iss.code === 'too_big' && iss.origin === 'array') return `No more than ${iss.maximum}`;
+    if (iss.code === 'too_small' && iss.origin === 'number') return `Must be ${iss.minimum} or more`;
+    if (iss.code === 'too_big' && iss.origin === 'number') return `Must be ${iss.maximum} or less`;
+    if (iss.code === 'invalid_format') {
+      if (iss.format === 'url') return 'Enter a full link, starting with https://';
+      if (iss.format === 'email') return 'Enter a valid email address';
+      if (iss.format === 'regex') return 'Lowercase letters, numbers and hyphens only';
+      return 'Check the format';
+    }
+    if (iss.code === 'invalid_type' && iss.input === undefined) return 'Required';
+    return undefined;
+  },
+});
+
 /**
  * Zod is the source of truth. Types are inferred, never hand-written.
  * The API validates against these; the web app parses responses with them.
@@ -157,7 +185,7 @@ export const LibraryItemInput = z
     title: z.string().trim().min(2).max(200),
     minTier: Tier,
     /** Set for a link. Mutually exclusive with `storageKey`. */
-    externalUrl: z.url().max(2000).nullable().default(null),
+    externalUrl: webUrl.nullable().default(null),
     /** Set for a hosted file, after the upload ticket has been used. */
     storageKey: z.string().max(500).nullable().default(null),
     mime: z.string().max(120).nullable().default(null),
@@ -443,6 +471,8 @@ export const Viewer = z.object({
    * fights for ten minutes before reading the docs.
    */
   videoProvider: z.enum(['none', 'cloudflare', 'bunny', 'youtube']).default('none'),
+  /** Lesson videos can be uploaded to the club's R2 bucket and transcoded. */
+  r2Uploads: z.boolean().default(false),
 });
 export type Viewer = z.infer<typeof Viewer>;
 
@@ -463,6 +493,8 @@ export const CourseInput = z.object({
   summaryMd: z.string().max(8000).nullable().default(null),
   instructorName: z.string().trim().max(120).nullable().default(null),
   isPublished: z.boolean().default(false),
+  /** Only a package opens it; tier alone never does. Optional so a PATCH that leaves it out keeps it. */
+  packageOnly: z.boolean().optional(),
 });
 export type CourseInput = z.infer<typeof CourseInput>;
 
@@ -511,7 +543,7 @@ export const WorkshopInput = z.object({
   endsAt: z.iso.datetime(),
   platform: Workshop.shape.platform,
   minTier: Tier,
-  joinUrl: z.string().url().nullable().default(null),
+  joinUrl: webUrl.nullable().default(null),
   recurring: z.boolean().default(false),
   capacity: z.int().positive().max(100000).nullable().default(null),
 }).refine((w) => Date.parse(w.endsAt) > Date.parse(w.startsAt), {
@@ -537,6 +569,8 @@ export const AdminLesson = z.object({
    * YouTube links with recordings kept in the club Drive. Null with no video.
    */
   videoProvider: z.string().nullable().default(null),
+  /** Transcoding progress, 0–100, while an R2 upload is processing. */
+  videoProgress: z.int().min(0).max(100).nullable().default(null),
   /* The lesson's own notes. It has always been in `LessonInput` and was never
      returned, so the studio could write it once at creation and never read it
      back — which means it could never be edited. */
@@ -566,6 +600,7 @@ export const AdminCourse = z.object({
   minTier: Tier,
   summaryMd: z.string().nullable(),
   isPublished: z.boolean(),
+  packageOnly: z.boolean().default(false),
   lessonCount: z.int().nonnegative(),
   durationMinutes: z.int().nonnegative(),
   updatedAt: z.iso.datetime(),
@@ -796,9 +831,13 @@ export const Plan = z.object({
 });
 export type Plan = z.infer<typeof Plan>;
 
-export const CreateOrder = z.object({
-  planId: z.string().min(1),
-});
+/** A plan or a package — exactly one. */
+export const CreateOrder = z
+  .object({
+    planId: z.string().min(1).optional(),
+    packageId: z.uuid().optional(),
+  })
+  .refine((o) => Boolean(o.planId) !== Boolean(o.packageId), { message: 'Choose one plan or one package' });
 export type CreateOrder = z.infer<typeof CreateOrder>;
 
 /**
@@ -821,7 +860,8 @@ export type OrderTicket = z.infer<typeof OrderTicket>;
 
 export const OrderSummary = z.object({
   id: z.uuid(),
-  planId: z.string(),
+  /** Null for a package order; `planName` is then the package's title. */
+  planId: z.string().nullable(),
   planName: z.string(),
   amountPaise: z.int().nonnegative(),
   currency: z.string(),
@@ -911,7 +951,8 @@ export const ShareInsight = z.object({
   title: z.string().trim().min(8).max(140),
   situationMd: z.string().trim().min(20).max(8000),
   bigIdeaMd: z.string().trim().min(20).max(8000),
-  howMd: z.string().trim().min(10).max(8000).default(''),
+  // Optional: the share form sends '' when there is nothing extra to say.
+  howMd: z.string().trim().max(8000).refine((s) => s === '' || s.length >= 10, 'Say a little more about how, or leave it empty').default(''),
   domainSlug: z.string().min(1),
   impactSlug: z.string().min(1),
   steps: z.array(z.object({ title: z.string().min(2).max(140), bodyMd: z.string().max(4000) })).max(12).default([]),
@@ -1150,7 +1191,7 @@ export const EventInput = z.object({
   descriptionMd: z.string().max(8000).nullable().default(null),
   startsAt: z.iso.datetime(),
   endsAt: z.iso.datetime(),
-  joinUrl: z.string().url().nullable().default(null),
+  joinUrl: webUrl.nullable().default(null),
   minTier: Tier.default('free'),
   isFeaturedSession: z.boolean().default(false),
   insightIds: z.array(z.uuid()).max(10).default([]),
@@ -1385,6 +1426,53 @@ export const GrantTier = z.object({
   reason: z.string().trim().min(3).max(300),
 });
 export type GrantTier = z.infer<typeof GrantTier>;
+
+/** An admin creates a member's account (no password) and gets a link to send. */
+export const AddMemberInput = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  email: z.email().max(200),
+  tier: Tier.default('free'),
+  /** Months of the tier; ignored for free. Null = no end. */
+  months: z.int().positive().max(120).nullable().default(12),
+  /** Optionally give a package straight away. */
+  packageId: z.uuid().nullable().default(null),
+  /** For WhatsApp: digits with country code, e.g. 919876543210. */
+  phone: z.string().trim().regex(/^\+?\d{7,15}$/, 'Use digits only, with the country code').nullable().default(null),
+});
+export type AddMemberInput = z.infer<typeof AddMemberInput>;
+
+/** A one-time link that signs the member in and asks them to choose a password. */
+export const MemberAccessLink = z.object({
+  memberId: z.uuid(),
+  email: z.string(),
+  fullName: z.string(),
+  link: z.string(),
+  /** WhatsApp number when known, so the message can open their chat directly. */
+  phone: z.string().nullable().default(null),
+});
+export type MemberAccessLink = z.infer<typeof MemberAccessLink>;
+
+/** Bulk import: up to 50 rows per request (the screen sends a big file in batches). */
+export const ImportMembersInput = z.object({ rows: z.array(AddMemberInput).min(1).max(50) });
+export type ImportMembersInput = z.infer<typeof ImportMembersInput>;
+
+export const ImportMemberResult = z.object({
+  email: z.string(),
+  fullName: z.string(),
+  /** created: new account · updated: existing account, access added · unchanged: existing, nothing to add · failed */
+  status: z.enum(['created', 'updated', 'unchanged', 'failed']),
+  memberId: z.uuid().nullable(),
+  error: z.string().nullable(),
+});
+export type ImportMemberResult = z.infer<typeof ImportMemberResult>;
+export const ImportMembersResult = z.object({ results: z.array(ImportMemberResult) });
+export type ImportMembersResult = z.infer<typeof ImportMembersResult>;
+
+/** Which of these emails already have an account — for the import preview. */
+export const CheckEmailsInput = z.object({ emails: z.array(z.string().max(200)).max(5000) });
+export type CheckEmailsInput = z.infer<typeof CheckEmailsInput>;
+export const CheckEmailsResult = z.object({ existing: z.array(z.string()) });
+export type CheckEmailsResult = z.infer<typeof CheckEmailsResult>;
 
 export const SetSuspended = z.object({
   suspended: z.boolean(),
@@ -1727,3 +1815,296 @@ export const MySubmission = z.object({
   createdAt: z.iso.datetime(),
 });
 export type MySubmission = z.infer<typeof MySubmission>;
+
+/* ── Packages ────────────────────────────────────────────────────────────
+   A bundle of courses bought on its own, for a one-time price. A second door
+   into a course beside tier: a live grant opens every course in the package,
+   including package-only ones tier never opens. */
+
+export const PackageCourse = z.object({
+  courseId: z.uuid(),
+  slug: z.string(),
+  title: z.string(),
+  coverUrl: z.string().nullable(),
+  instructorName: z.string().nullable(),
+  lessonCount: z.int().nonnegative(),
+  durationMinutes: z.int().nonnegative(),
+});
+export type PackageCourse = z.infer<typeof PackageCourse>;
+
+export const Package = z.object({
+  id: z.uuid(),
+  slug: z.string(),
+  title: z.string(),
+  summaryMd: z.string().nullable(),
+  coverUrl: z.string().nullable(),
+  pricePaise: z.int().nonnegative(),
+  currency: z.string(),
+  /** Null is for good. */
+  accessDays: z.int().positive().nullable(),
+  isPublished: z.boolean(),
+  /** Where "Buy now" goes: a Razorpay payment link or any https checkout page. */
+  paymentUrl: z.string().nullable(),
+  courseCount: z.int().nonnegative(),
+  lessonCount: z.int().nonnegative(),
+  durationMinutes: z.int().nonnegative(),
+  /** The viewer holds a live grant. */
+  owned: z.boolean(),
+  /** When the viewer's access ends; null when owned for good or not owned. */
+  ownedUntil: z.iso.datetime().nullable(),
+});
+export type Package = z.infer<typeof Package>;
+
+export const PackageDetail = Package.extend({
+  courses: z.array(PackageCourse),
+  /** Whether this deployment can take the payment online. */
+  canBuyOnline: z.boolean(),
+});
+export type PackageDetail = z.infer<typeof PackageDetail>;
+
+export const PackageInput = z.object({
+  slug,
+  title: z.string().trim().min(3).max(140),
+  summaryMd: z.string().max(8000).nullable().default(null),
+  pricePaise: z.int().nonnegative().max(100_000_000),
+  accessDays: z.int().positive().max(3650).nullable().default(null),
+  isPublished: z.boolean().default(false),
+  paymentUrl: z
+    .url({ protocol: /^https$/, error: 'Enter a full link, starting with https://' })
+    .max(500)
+    .nullable()
+    .default(null),
+});
+export type PackageInput = z.infer<typeof PackageInput>;
+
+export const PackageCoursesInput = z.object({
+  /** The whole list, in order. Replaces what was there. */
+  courseIds: z.array(z.uuid()).max(50),
+});
+export type PackageCoursesInput = z.infer<typeof PackageCoursesInput>;
+
+export const PackageGrant = z.object({
+  id: z.uuid(),
+  packageId: z.uuid(),
+  packageTitle: z.string(),
+  userId: z.uuid(),
+  memberName: z.string(),
+  memberEmail: z.string().nullable(),
+  source: z.enum(['manual', 'razorpay']),
+  note: z.string().nullable(),
+  grantedAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime().nullable(),
+  revokedAt: z.iso.datetime().nullable(),
+});
+export type PackageGrant = z.infer<typeof PackageGrant>;
+
+export const GrantPackageInput = z.object({
+  /** A member id, or the email they sign in with. */
+  member: z.string().trim().min(3).max(200),
+  note: z.string().trim().max(300).nullable().default(null),
+});
+export type GrantPackageInput = z.infer<typeof GrantPackageInput>;
+
+/** One course given to one member on its own, outside any package. */
+export const CourseGrant = z.object({
+  id: z.uuid(),
+  courseId: z.uuid(),
+  courseTitle: z.string(),
+  note: z.string().nullable(),
+  grantedAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime().nullable(),
+  revokedAt: z.iso.datetime().nullable(),
+});
+export type CourseGrant = z.infer<typeof CourseGrant>;
+
+export const GiveCoursesInput = z.object({
+  courseIds: z.array(z.uuid()).min(1).max(50),
+  /** Null is for good. */
+  months: z.int().min(1).max(120).nullable().default(null),
+  note: z.string().trim().max(300).nullable().default(null),
+});
+export type GiveCoursesInput = z.infer<typeof GiveCoursesInput>;
+
+/** Everything a member was given or bought: packages and single courses. */
+export const MemberAccess = z.object({
+  packages: z.array(PackageGrant),
+  courses: z.array(CourseGrant),
+});
+export type MemberAccess = z.infer<typeof MemberAccess>;
+
+/* ── R2 video uploads ────────────────────────────────────────────────────
+   The browser sends the file to R2 itself, in parts, several at a time; the
+   API only opens, signs and closes the multipart upload. */
+
+export const R2UploadStart = z.object({
+  filename: z.string().trim().min(1).max(300),
+  size: z.int().positive().max(200 * 1024 ** 3),
+  mimeType: z.string().max(120).default('video/mp4'),
+});
+export type R2UploadStart = z.infer<typeof R2UploadStart>;
+
+export const R2UploadSession = z.object({
+  assetId: z.string(),
+  key: z.string(),
+  uploadId: z.string(),
+  partSize: z.int().positive(),
+  partCount: z.int().positive(),
+});
+export type R2UploadSession = z.infer<typeof R2UploadSession>;
+
+export const R2PartUrlsInput = z.object({
+  uploadId: z.string().min(1),
+  key: z.string().min(1),
+  partNumbers: z.array(z.int().min(1).max(10000)).min(1).max(50),
+});
+export const R2PartUrls = z.object({
+  urls: z.array(z.object({ partNumber: z.int(), url: z.string() })),
+});
+export type R2PartUrls = z.infer<typeof R2PartUrls>;
+
+export const R2CompleteInput = z.object({
+  uploadId: z.string().min(1),
+  key: z.string().min(1),
+  parts: z.array(z.object({ partNumber: z.int().min(1).max(10000), etag: z.string().min(1) })).min(1).max(10000),
+});
+export type R2CompleteInput = z.infer<typeof R2CompleteInput>;
+
+/* ── Running costs (Studio → Costs) ─────────────────────────────────────
+   What it costs to keep the app up: platform plans and measured usage priced
+   by the API, plus the expenses an admin logs by hand. Amounts in rupees. */
+
+export const ExpenseCategory = z.enum([
+  'hosting', 'database', 'video', 'email', 'domain', 'payments', 'software', 'people', 'marketing', 'other',
+]);
+export type ExpenseCategory = z.infer<typeof ExpenseCategory>;
+export const ExpenseCadence = z.enum(['monthly', 'yearly', 'one_time']);
+export type ExpenseCadence = z.infer<typeof ExpenseCadence>;
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-12-01');
+
+export const Expense = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  category: ExpenseCategory,
+  amount: z.number().nonnegative(),
+  currency: z.enum(['INR', 'USD']),
+  cadence: ExpenseCadence,
+  startsOn: z.string(),
+  endsOn: z.string().nullable(),
+  note: z.string().nullable(),
+  /** What it adds to one month, in rupees (yearly is spread over 12). */
+  monthlyInr: z.number().nonnegative(),
+});
+export type Expense = z.infer<typeof Expense>;
+
+export const ExpenseInput = z.object({
+  name: z.string().trim().min(2).max(120),
+  category: ExpenseCategory.default('other'),
+  amount: z.number().nonnegative().max(100_000_000),
+  currency: z.enum(['INR', 'USD']).default('INR'),
+  cadence: ExpenseCadence,
+  startsOn: isoDate,
+  endsOn: isoDate.nullable().default(null),
+  note: z.string().trim().max(300).nullable().default(null),
+});
+export type ExpenseInput = z.infer<typeof ExpenseInput>;
+
+export const CostSettingsInput = z.object({
+  usdInr: z.number().positive().max(1000),
+  supabasePlan: z.enum(['free', 'pro']),
+});
+export type CostSettingsInput = z.infer<typeof CostSettingsInput>;
+
+export const CostLine = z.object({
+  key: z.string(),
+  label: z.string(),
+  provider: z.string(),
+  kind: z.enum(['plan', 'usage', 'expense', 'one_time']),
+  inr: z.number().nonnegative(),
+  usd: z.number().nonnegative().nullable(),
+  /** One line on how it was worked out. */
+  detail: z.string(),
+});
+export type CostLine = z.infer<typeof CostLine>;
+
+export const CostMeter = z.object({
+  key: z.string(),
+  label: z.string(),
+  used: z.number().nonnegative(),
+  included: z.number().nonnegative(),
+  unit: z.string(),
+  /** What happens past the allowance, in plain words. */
+  note: z.string(),
+});
+export type CostMeter = z.infer<typeof CostMeter>;
+
+export const CostMonth = z.object({
+  month: z.string(),
+  plansInr: z.number().nonnegative(),
+  usageInr: z.number().nonnegative(),
+  expensesInr: z.number().nonnegative(),
+  totalInr: z.number().nonnegative(),
+  revenueInr: z.number().nonnegative(),
+});
+export type CostMonth = z.infer<typeof CostMonth>;
+
+export const Costs = z.object({
+  month: z.string(),
+  isCurrentMonth: z.boolean(),
+  usdInr: z.number().positive(),
+  supabasePlan: z.enum(['free', 'pro']),
+  totalInr: z.number().nonnegative(),
+  plansInr: z.number().nonnegative(),
+  usageInr: z.number().nonnegative(),
+  expensesInr: z.number().nonnegative(),
+  revenueInr: z.number().nonnegative(),
+  members: z.int().nonnegative(),
+  activeMembers: z.int().nonnegative(),
+  perMemberInr: z.number().nonnegative(),
+  lines: z.array(CostLine),
+  meters: z.array(CostMeter),
+  history: z.array(CostMonth),
+  library: z.object({
+    videoHours: z.number().nonnegative(),
+    lessonsWithVideo: z.int().nonnegative(),
+    storedGb: z.number().nonnegative(),
+    processingMinutes: z.number().nonnegative(),
+    videosProcessed: z.int().nonnegative(),
+  }),
+  expenses: z.array(Expense),
+  measuredAt: z.iso.datetime().nullable(),
+  pricesAsOf: z.string(),
+});
+export type Costs = z.infer<typeof Costs>;
+
+/* ── Payment-link sales (Members → Online sales) ─────────────────────── */
+
+export const LinkSale = z.object({
+  id: z.uuid(),
+  paymentId: z.string(),
+  amountPaise: z.int().nonnegative(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  name: z.string().nullable(),
+  linkUrl: z.string().nullable(),
+  packageId: z.uuid().nullable(),
+  packageTitle: z.string().nullable(),
+  packagePricePaise: z.int().nonnegative().nullable(),
+  memberId: z.uuid().nullable(),
+  /** done: account + package given · needs_*: waiting for an admin */
+  status: z.enum(['needs_package', 'needs_email', 'needs_review', 'done']),
+  error: z.string().nullable(),
+  memberCreated: z.boolean(),
+  linkSentAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type LinkSale = z.infer<typeof LinkSale>;
+
+/** Finishing a sale by hand: pick the package, add the email, or accept a short payment. */
+export const ResolveSaleInput = z.object({
+  packageId: z.uuid().nullable().default(null),
+  email: z.email().max(200).nullable().default(null),
+  /** Give access even though less was paid than the package costs. */
+  acceptAmount: z.boolean().default(false),
+});
+export type ResolveSaleInput = z.infer<typeof ResolveSaleInput>;

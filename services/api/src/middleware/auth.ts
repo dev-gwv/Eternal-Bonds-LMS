@@ -44,6 +44,7 @@ async function verify(env: Env, token: string): Promise<Session | null> {
   try {
     const { payload } = await jwtVerify(token, keySet(env), {
       issuer: `${env.SUPABASE_URL}/auth/v1`,
+      audience: 'authenticated',
     });
     if (!payload.sub) return null;
     return { userId: payload.sub, email: (payload.email as string) ?? null, claims: payload };

@@ -116,7 +116,7 @@ export function WinDetailPage() {
 
   return (
     <Page>
-      <PageHeader title="Win" crumbs={[{ label: 'Wins', to: '/wins' }, { label: slug }]} />
+      <PageHeader title="Win" crumbs={[{ label: 'Wins', to: '/wins' }, { label: win.data?.title ?? 'Win' }]} />
       {win.isPending ? (
         <SkeletonCard />
       ) : win.isError ? (
@@ -218,7 +218,7 @@ export function InsightDetailPage() {
   const insight = useQuery({ queryKey: ['insight', slug], queryFn: () => api.insight(slug) });
   return (
     <Page>
-      <PageHeader title="Insight" crumbs={[{ label: 'Think Tank', to: '/think-tank' }, { label: slug }]} />
+      <PageHeader title="Insight" crumbs={[{ label: 'Think Tank', to: '/think-tank' }, { label: insight.data?.title ?? 'Insight' }]} />
       {insight.isPending ? <SkeletonCard /> : insight.isError ? (
         isNotFound(insight.error) ? (
           <Card><EmptyState title="That insight is not here" /></Card>
@@ -277,7 +277,7 @@ export function EventDetailPage() {
   if (event.isError && !isNotFound(event.error)) {
     return (
       <Page>
-        <PageHeader title="Session" back="/events" crumbs={[{ label: 'Events', to: '/events' }, { label: slug }]} />
+        <PageHeader title="Session" back="/events" crumbs={[{ label: 'Events', to: '/events' }, { label: 'Session' }]} />
         <ErrorState onRetry={event.refetch} retrying={event.isFetching} />
       </Page>
     );
@@ -285,7 +285,7 @@ export function EventDetailPage() {
   if (event.isError || !event.data) {
     return (
       <Page>
-        <PageHeader title="Session" back="/events" crumbs={[{ label: 'Events', to: '/events' }, { label: slug }]} />
+        <PageHeader title="Session" back="/events" crumbs={[{ label: 'Events', to: '/events' }, { label: 'Session' }]} />
         <Card>
           <EmptyState
             icon="calendar"
@@ -312,6 +312,7 @@ export function EventDetailPage() {
       />
       <Card>
         <span style={{ fontSize: 11 }} className="muted">
+          {new Date(e.startsAt).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })} ·{' '}
           {timeRange(e.startsAt, e.endsAt)} · {e.rsvpCount} going
         </span>
         {e.isFeaturedSession && <span className="nav-soon">Featured session</span>}

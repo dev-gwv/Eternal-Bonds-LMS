@@ -7,7 +7,7 @@ import { ErrorState } from '../shared/ui/ErrorState.tsx';
 import { PageHeader, Page } from '../shared/layout/AppShell.tsx';
 import { LoadingLabel, SkeletonCard } from '../shared/ui/Skeleton.tsx';
 import { ProgressRing } from '../shared/ui/charts.tsx';
-import { Chip, Dropdown, Icon } from '../shared/ui/primitives.tsx';
+import { Card, Chip, Dropdown, EmptyState, Icon } from '../shared/ui/primitives.tsx';
 import { Select } from '../shared/ui/Select.tsx';
 
 const CATEGORY_TONE: Record<Course['category'], { text: string; gradient: string; on: string }> = {
@@ -218,6 +218,28 @@ export function CoursesPage() {
         </>
       )}
       {courses.isError && <ErrorState onRetry={courses.refetch} retrying={courses.isFetching} />}
+
+      {courses.isSuccess && rows.length === 0 && (
+        <Card>
+          {filtered ? (
+            <EmptyState icon="search" title="No courses match" hint="Try another category or status, or clear the search." />
+          ) : (
+            /* RLS only returns courses the member's plan opens, so an empty
+               catalogue means "not on your plan", not "nothing exists". */
+            <EmptyState
+              icon="courses"
+              title="No courses on your plan yet"
+              hint="Courses open with a membership or a package. Packages bundle courses you can buy on their own."
+              action={
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <Link to="/packages" className="btn btn-pink">See packages</Link>
+                  <Link to="/settings/membership" className="btn btn-soft">Your membership</Link>
+                </div>
+              }
+            />
+          )}
+        </Card>
+      )}
 
       <div className="grid grid-4" style={{ alignContent: 'start' }}>
         {rows.map((c) => <CourseCard key={c.id} course={c} />)}

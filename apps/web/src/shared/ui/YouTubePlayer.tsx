@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { clock } from '../format.ts';
-import { Icon } from './primitives.tsx';
-import type { PlayerHandle } from './VideoPlayer.tsx';
+import { Check, GearIcon, SkipIcon, SPEEDS, VolumeIcon, readPrefs, writePrefs, type PlayerHandle } from './VideoPlayer.tsx';
 
 /**
  * A YouTube lesson, wearing this application's controls instead of YouTube's.
@@ -14,9 +13,16 @@ import type { PlayerHandle } from './VideoPlayer.tsx';
  * would watch a course and the app would believe they had done nothing.
  *
  * `controls: 0` hides YouTube's bar and this file supplies the replacement, so
- * a YouTube lesson and a self-hosted one look the same: the same scrubber, the
- * same speed control, the same fullscreen button. That parameter is part of
- * the IFrame API and using it is expressly supported.
+ * a YouTube lesson and a self-hosted one look the same: the same timeline with
+ * its hover highlight, skip buttons, volume, speed menu and full screen (the
+ * `.vp-*` styles are shared with VideoPlayer). That parameter is part of the
+ * IFrame API and using it is expressly supported.
+ *
+ * Two differences from VideoPlayer, both YouTube's: there is **no quality
+ * menu** (YouTube removed the API for choosing one; it picks by connection),
+ * and the controls **do not fade out while the pointer is over the picture**,
+ * because the iframe swallows those pointer movements and a bar that vanished
+ * would have no way to come back. They fade when the pointer leaves the player.
  *
  * Three things deliberately not attempted, all for the same reason — they
  * would breach the YouTube terms, and the risk would land on the club's
@@ -46,6 +52,8 @@ type YTPlayer = {
   mute: () => void;
   unMute: () => void;
   isMuted: () => boolean;
+  setVolume: (volume: number) => void;
+  getVideoLoadedFraction: () => number;
   destroy: () => void;
 };
 
@@ -82,7 +90,6 @@ function loadApi(): Promise<void> {
   return apiPromise;
 }
 
-const SPEEDS = [1, 1.25, 1.5, 1.75, 2] as const;
 
 export function YouTubePlayer({
   videoId,
@@ -111,8 +118,17 @@ export function YouTubePlayer({
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [speed, setSpeed] = useState<number>(1);
-  const [muted, setMuted] = useState(false);
+  // Speed and volume are this device's, shared with the self-hosted player.
+  const prefs = useRef(readPrefs());
+  const [speed, setSpeed] = useState<number>(prefs.current.speed ?? 1);
+  const [volume, setVolumeState] = useState<number>(prefs.current.volume ?? 1);
+  const [muted, setMuted] = useState<boolean>(prefs.current.muted ?? false);
+  const [loaded, setLoaded] = useState(0);
+  const [menu, setMenu] = useState<null | 'speed'>(null);
+  const [inside, setInside] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [hover, setHover] = useState<{ x: number; t: number } | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
   // While the member is dragging, the scrubber shows where their thumb is
   // rather than where the video is — otherwise the poll fights the drag.
   const [scrubbing, setScrubbing] = useState<number | null>(null);
@@ -196,7 +212,10 @@ export function YouTubePlayer({
               durationReported.current = true;
               durationRef.current?.(Math.round(total));
             }
-            setMuted(player.current.isMuted());
+            const saved = prefs.current;
+            if (saved.speed && saved.speed !== 1) player.current.setPlaybackRate(saved.speed);
+            if (saved.volume !== undefined) player.current.setVolume(Math.round(saved.volume * 100));
+            if (saved.muted) player.current.mute();
             const at = resumeAt.current;
             if (at > 2 && total > 0 && at < total - 5) {
               player.current.seekTo(at, true);
@@ -255,6 +274,7 @@ export function YouTubePlayer({
         if (delta > 0 && delta < 1) watched.current += delta;
         lastTick.current = now;
         setPosition(now);
+        setLoaded(p.getVideoLoadedFraction?.() ?? 0);
 
         if (watched.current >= reportEverySeconds) {
           progressRef.current(Math.floor(now), Math.floor(watched.current));
@@ -293,6 +313,21 @@ export function YouTubePlayer({
 
   /* ── The controls ────────────────────────────────────────────────────── */
 
+  // Full screen is the frame, not the iframe: taking the iframe full screen
+  // would leave our controls behind and hand the member back to YouTube's.
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(document.fullscreenElement === frame.current);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showFlash = (text: string) => {
+    setFlash(text);
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(null), 700);
+  };
+
   const toggle = useCallback(() => {
     const p = player.current;
     if (!p || !window.YT) return;
@@ -300,64 +335,95 @@ export function YouTubePlayer({
     else p.playVideo();
   }, []);
 
-  const seekBy = useCallback((seconds: number) => {
+  const seekTo = useCallback((seconds: number) => {
     const p = player.current;
     if (!p) return;
-    const next = Math.max(0, Math.min(p.getDuration() || 0, p.getCurrentTime() + seconds));
+    const next = Math.max(0, Math.min(p.getDuration() || 0, seconds));
     p.seekTo(next, true);
     setPosition(next);
     // A jump is not watching, and the tick would otherwise credit the gap.
     lastTick.current = next;
   }, []);
 
-  const cycleSpeed = useCallback(() => {
-    const next = SPEEDS[(SPEEDS.indexOf(speed as (typeof SPEEDS)[number]) + 1) % SPEEDS.length]!;
-    setSpeed(next);
-    player.current?.setPlaybackRate(next);
-  }, [speed]);
-
-  const toggleMute = useCallback(() => {
+  const skip = (by: number) => {
     const p = player.current;
     if (!p) return;
-    /* Decide first, then act, then record the decision.
-       Reading `isMuted()` back immediately after calling `mute()` returns the
-       *old* value — the call crosses into the iframe and has not landed yet —
-       so the label was being set from a stale read and never changed. The
-       intent is the truth here; the player catches up. */
-    const next = !p.isMuted();
-    if (next) p.mute();
-    else p.unMute();
-    setMuted(next);
-  }, []);
+    seekTo(p.getCurrentTime() + by);
+    showFlash(by > 0 ? `+${by}s` : `−${-by}s`);
+  };
 
-  const fullscreen = useCallback(() => {
-    // The frame, not the iframe: taking the iframe fullscreen would leave our
-    // controls behind and hand the member back to YouTube's.
+  const chooseSpeed = (s: number) => {
+    setSpeed(s);
+    player.current?.setPlaybackRate(s);
+    writePrefs({ speed: s });
+    setMenu(null);
+  };
+
+  const changeVolume = (next: number) => {
+    const v = Math.max(0, Math.min(1, next));
+    const p = player.current;
+    setVolumeState(v);
+    p?.setVolume(Math.round(v * 100));
+    /* Decide, act, record. Reading `isMuted()` back straight after `mute()`
+       returns the old value — the call crosses into the iframe and has not
+       landed yet — so the intent is the truth and the player catches up. */
+    if (v === 0) p?.mute();
+    else p?.unMute();
+    setMuted(v === 0);
+    writePrefs({ volume: v, muted: v === 0 });
+  };
+
+  const toggleMute = () => {
+    const p = player.current;
+    if (!p) return;
+    const next = !muted;
+    if (next) p.mute();
+    else {
+      // Unmuting at zero volume would be silent; bring it back to something audible.
+      if (volume === 0) {
+        setVolumeState(0.6);
+        p.setVolume(60);
+      }
+      p.unMute();
+    }
+    setMuted(next);
+    writePrefs({ muted: next });
+  };
+
+  const toggleFullscreen = useCallback(() => {
     const el = frame.current;
     if (!el) return;
     if (document.fullscreenElement) void document.exitFullscreen();
     else void el.requestFullscreen?.();
   }, []);
 
+  const commitScrub = () => {
+    if (scrubbing === null) return;
+    seekTo(scrubbing);
+    setScrubbing(null);
+  };
+
   /* With `disablekb: 1` YouTube handles no keys, so these are ours. Bound to
      the frame rather than the document, so typing a question in the Q&A box
      below does not pause the video. */
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const target = e.target as HTMLElement;
+    const onSlider = target.tagName === 'INPUT';
     const key = e.key.toLowerCase();
+    let handled = true;
     if (key === ' ' || key === 'k') {
-      e.preventDefault();
+      if (target.tagName === 'BUTTON' && key === ' ') return;
       toggle();
-    } else if (key === 'arrowright') {
-      e.preventDefault();
-      seekBy(10);
-    } else if (key === 'arrowleft') {
-      e.preventDefault();
-      seekBy(-10);
-    } else if (key === 'f') {
-      fullscreen();
-    } else if (key === 'm') {
-      toggleMute();
-    }
+    } else if (key === 'j' || (key === 'arrowleft' && !onSlider)) skip(-10);
+    else if (key === 'l' || (key === 'arrowright' && !onSlider)) skip(10);
+    else if (key === 'arrowup' && !onSlider) changeVolume((muted ? 0 : volume) + 0.1);
+    else if (key === 'arrowdown' && !onSlider) changeVolume((muted ? 0 : volume) - 0.1);
+    else if (key === 'm') toggleMute();
+    else if (key === 'f') toggleFullscreen();
+    else if (key === 'escape' && menu) setMenu(null);
+    else handled = false;
+    if (handled) e.preventDefault();
   };
 
   if (failed) {
@@ -382,22 +448,21 @@ export function YouTubePlayer({
 
   const shown = scrubbing ?? position;
   const pct = duration ? (shown / duration) * 100 : 0;
+  const effectiveVolume = muted ? 0 : volume;
+  const showControls = !playing || inside || menu !== null;
 
   return (
     <div
       ref={frame}
+      className={`vp${showControls ? '' : ' vp-idle'}${isFullscreen ? ' vp-fs' : ''}`}
       tabIndex={0}
+      role="region"
+      aria-label={`Video player: ${title}`}
       onKeyDown={onKeyDown}
-      aria-label={title}
-      style={{
-        position: 'relative',
-        borderRadius: 'var(--r-card)',
-        overflow: 'hidden',
-        background: '#14161f',
-        outline: 'none',
-      }}
+      onPointerEnter={() => setInside(true)}
+      onPointerLeave={() => setInside(false)}
     >
-      <div style={{ aspectRatio: '16 / 9' }}>
+      <div className="vp-yt">
         {/* The API replaces this node with the iframe, so it carries no
             styling of its own beyond filling the frame. */}
         <div ref={host} style={{ width: '100%', height: '100%' }} />
@@ -407,31 +472,8 @@ export function YouTubePlayer({
           but only while paused, so it never sits over the YouTube overlay
           during playback. */}
       {ready && !playing && (
-        <button
-          type="button"
-          onClick={toggle}
-          aria-label="Play"
-          style={{
-            position: 'absolute',
-            inset: 0,
-            bottom: 64,
-            display: 'grid',
-            placeItems: 'center',
-            background: 'rgba(20, 22, 31, 0.3)',
-            border: 0,
-          }}
-        >
-          <span
-            style={{
-              width: 64,
-              height: 64,
-              borderRadius: 999,
-              background: 'var(--pink)',
-              color: '#fff',
-              display: 'grid',
-              placeItems: 'center',
-            }}
-          >
+        <button type="button" className="vp-bigplay" style={{ bottom: 64 }} onClick={toggle} aria-label="Play">
+          <span>
             <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M8 5v14l11-7z" />
             </svg>
@@ -439,100 +481,135 @@ export function YouTubePlayer({
         </button>
       )}
 
-      <div
-        style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          padding: '14px 16px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 8,
-          background: 'linear-gradient(180deg, rgba(20,22,31,0) 0%, rgba(20,22,31,0.88) 100%)',
-        }}
-      >
-        <input
-          type="range"
-          min={0}
-          max={1000}
-          value={Math.round(pct * 10)}
-          aria-label="Seek"
-          disabled={!duration}
-          onChange={(e) => setScrubbing((Number(e.target.value) / 1000) * duration)}
-          // Committed on release, not on every pixel of the drag: seeking on
-          // each frame of a two-hour video makes YouTube re-buffer constantly.
-          onPointerUp={() => {
-            if (scrubbing === null) return;
-            player.current?.seekTo(scrubbing, true);
-            setPosition(scrubbing);
-            lastTick.current = scrubbing;
-            setScrubbing(null);
-          }}
-          onKeyUp={() => {
-            if (scrubbing === null) return;
-            player.current?.seekTo(scrubbing, true);
-            setPosition(scrubbing);
-            lastTick.current = scrubbing;
-            setScrubbing(null);
-          }}
-          style={{ width: '100%', accentColor: 'var(--pink)', height: 4, cursor: 'pointer' }}
-        />
+      {flash && <div className="vp-flash">{flash}</div>}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, color: '#fff' }}>
-          <button type="button" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} style={ctrl}>
+      {menu === 'speed' && (
+        <div className="vp-menu" role="menu">
+          <div className="vp-menu-head" style={{ cursor: 'default' }}>
+            Speed
+          </div>
+          {SPEEDS.map((s) => (
+            <button
+              key={s}
+              type="button"
+              role="menuitemradio"
+              aria-checked={speed === s}
+              className="vp-menu-row"
+              onClick={() => chooseSpeed(s)}
+            >
+              <span>{s === 1 ? 'Normal' : `${s}×`}</span>
+              {speed === s && <Check />}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="vp-controls">
+        <div
+          className="vp-track"
+          onPointerMove={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+            setHover({ x: f * 100, t: f * duration });
+          }}
+          onPointerLeave={() => setHover(null)}
+        >
+          <div className="vp-rail">
+            <div className="vp-buffered" style={{ width: `${loaded * 100}%` }} />
+            {/* A soft highlight up to the cursor: where a click would land. */}
+            {hover && <div className="vp-hoverfill" style={{ width: `${hover.x}%` }} />}
+            <div className="vp-played" style={{ width: `${pct}%` }} />
+            {hover && <div className="vp-hoverline" style={{ left: `${hover.x}%` }} />}
+            <div className="vp-thumb" style={{ left: `${pct}%` }} />
+          </div>
+          {hover && duration > 0 && (
+            <div className="vp-tip" style={{ left: `clamp(24px, ${hover.x}%, calc(100% - 24px))` }}>
+              {clock(hover.t)}
+            </div>
+          )}
+          {/* Committed on release, not on every pixel of the drag: seeking on
+              each frame of a two-hour video makes YouTube re-buffer constantly. */}
+          <input
+            type="range"
+            className="vp-seek"
+            min={0}
+            max={Math.max(1, Math.floor(duration))}
+            step="any"
+            value={shown}
+            disabled={!duration}
+            onChange={(e) => setScrubbing(Number(e.target.value))}
+            onPointerUp={commitScrub}
+            onKeyUp={commitScrub}
+            aria-label="Seek"
+            aria-valuetext={`${clock(shown)} of ${clock(duration)}`}
+          />
+        </div>
+
+        <div className="vp-bar">
+          <button type="button" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} className="vp-btn">
             {playing ? (
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M7 5h3v14H7zM14 5h3v14h-3z" />
               </svg>
             ) : (
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M8 5v14l11-7z" />
               </svg>
             )}
           </button>
-
-          {/* Ten seconds back is the control people actually reach for in a
-              lecture — "what did he just say" — so it gets its own button. */}
-          <button type="button" onClick={() => seekBy(-10)} aria-label="Back ten seconds" style={ctrl}>
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <path d="M11 5 6 9l5 4" />
-              <path d="M6 9h7a5 5 0 1 1 0 10H9" />
-            </svg>
+          <button type="button" onClick={() => skip(-10)} aria-label="Back 10 seconds" className="vp-btn">
+            <SkipIcon back />
           </button>
-
-          <span style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums', color: '#c9ccd8' }}>
-            {clock(shown)} / {clock(duration)}
+          <button type="button" onClick={() => skip(10)} aria-label="Forward 10 seconds" className="vp-btn">
+            <SkipIcon />
+          </button>
+          <div className="vp-volume">
+            <button type="button" onClick={toggleMute} aria-label={muted || volume === 0 ? 'Unmute' : 'Mute'} className="vp-btn">
+              <VolumeIcon level={effectiveVolume} />
+            </button>
+            <input
+              type="range"
+              className="vp-volume-slider"
+              min={0}
+              max={1}
+              step={0.05}
+              value={effectiveVolume}
+              onChange={(e) => changeVolume(Number(e.target.value))}
+              aria-label="Volume"
+              style={{ ['--vol' as string]: `${effectiveVolume * 100}%` }}
+            />
+          </div>
+          <span className="vp-time">
+            {clock(shown)} <span className="vp-time-total">/ {clock(duration)}</span>
           </span>
-
           <span style={{ flex: 1 }} />
-
-          <button type="button" onClick={toggleMute} aria-label={muted ? 'Unmute' : 'Mute'} style={ctrl}>
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <path d="M4 9v6h4l5 4V5L8 9H4z" />
-              {muted ? <path d="m17 9 4 6M21 9l-4 6" /> : <path d="M17 8a5 5 0 0 1 0 8" />}
+          <button
+            type="button"
+            className="vp-btn vp-settings"
+            aria-label={`Settings: speed ${speed}×`}
+            aria-haspopup="menu"
+            aria-expanded={menu !== null}
+            onClick={() => setMenu(menu ? null : 'speed')}
+          >
+            <GearIcon />
+            {speed !== 1 && <span className="vp-speed-badge">{speed}×</span>}
+          </button>
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'}
+            className="vp-btn"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              {isFullscreen ? (
+                <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+              ) : (
+                <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+              )}
             </svg>
-          </button>
-
-          <button type="button" onClick={cycleSpeed} aria-label="Playback speed" style={{ ...ctrl, fontSize: 12, fontWeight: 600 }}>
-            {speed}×
-          </button>
-
-          <button type="button" onClick={fullscreen} aria-label="Full screen" style={ctrl}>
-            <Icon name="expand" size={17} color="#fff" />
           </button>
         </div>
       </div>
     </div>
   );
 }
-
-const ctrl: React.CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  color: '#fff',
-  background: 'transparent',
-  border: 0,
-  padding: 0,
-  cursor: 'pointer',
-};

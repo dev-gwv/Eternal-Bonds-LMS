@@ -70,9 +70,139 @@ class ResendMailer implements Mailer {
   }
 }
 
+/**
+ * SMTP over implicit TLS (port 465) — for Google Workspace (smtp.gmail.com)
+ * with an app password, or any other SMTP server.
+ *
+ * Runs on Cloudflare Workers through `cloudflare:sockets`; there is no SMTP
+ * library because the conversation is six commands. On Bun (a laptop) the
+ * module does not exist, so local development stays on the console mailer.
+ *
+ * Gmail only sends as the signed-in account or one of its "Send mail as"
+ * aliases, so a placeholder From (example.com) falls back to SMTP_USER.
+ */
+class SmtpMailer implements Mailer {
+  readonly name = 'smtp';
+  constructor(private readonly env: Env) {}
+
+  async send(email: Email) {
+    const { SMTP_HOST: host, SMTP_PORT: port, SMTP_USER: user, SMTP_PASSWORD: pass } = this.env;
+    const from = fromHeader(this.env.EMAIL_FROM, user);
+    const fromAddress = addressOf(from);
+    const messageId = `<${crypto.randomUUID()}@${fromAddress.split('@')[1] ?? 'mail'}>`;
+
+    // @ts-ignore — a Workers built-in; Bun and Node have no such module.
+    const sockets = await import('cloudflare:sockets');
+    const socket = sockets.connect({ hostname: host, port }, { secureTransport: 'on', allowHalfOpen: false });
+    const writer = socket.writable.getWriter();
+    const reader = socket.readable.getReader();
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    /** One SMTP reply, which may span several lines ("250-…" then "250 …"). */
+    const reply = async (): Promise<{ code: number; text: string }> => {
+      for (;;) {
+        const lines = buffer.split('\r\n');
+        const last = lines.findIndex((l) => /^\d{3} /.test(l));
+        if (last !== -1) {
+          const text = lines.slice(0, last + 1).join('\n');
+          buffer = lines.slice(last + 1).join('\r\n');
+          return { code: Number(lines[last]!.slice(0, 3)), text };
+        }
+        const { value, done } = await reader.read();
+        if (done) throw new Error(`SMTP connection closed. Last: ${buffer.slice(0, 200)}`);
+        buffer += decoder.decode(value, { stream: true });
+      }
+    };
+    const expect = async (codes: number[], what: string) => {
+      const r = await reply();
+      if (!codes.includes(r.code)) {
+        // Never includes the password: AUTH is the only line that carries it,
+        // and only the server's answer is quoted.
+        throw new Error(`SMTP ${what} failed (${r.code}): ${r.text.slice(0, 300)}`);
+      }
+      return r;
+    };
+    const command = async (line: string, codes: number[], what: string) => {
+      await writer.write(encoder.encode(`${line}\r\n`));
+      return expect(codes, what);
+    };
+
+    try {
+      await expect([220], 'greeting');
+      await command(`EHLO ${fromAddress.split('@')[1] ?? 'localhost'}`, [250], 'EHLO');
+      await command(`AUTH PLAIN ${b64(`\0${user}\0${pass}`)}`, [235], 'login (check SMTP_USER and the app password)');
+      await command(`MAIL FROM:<${fromAddress}>`, [250], 'MAIL FROM');
+      await command(`RCPT TO:<${email.to}>`, [250, 251], 'RCPT TO');
+      await command('DATA', [354], 'DATA');
+      const message = buildMime({ ...email, from, messageId, replyTo: this.env.EMAIL_REPLY_TO });
+      await writer.write(encoder.encode(`${message}\r\n.\r\n`));
+      await expect([250], 'message');
+      await writer.write(encoder.encode('QUIT\r\n')).catch(() => {});
+      return { id: messageId };
+    } finally {
+      await socket.close().catch(() => {});
+    }
+  }
+}
+
 export function createMailer(env: Env): Mailer {
+  if (env.EMAIL_PROVIDER === 'smtp' && env.SMTP_USER && env.SMTP_PASSWORD) return new SmtpMailer(env);
   if (env.EMAIL_PROVIDER === 'resend' && env.EMAIL_API_KEY) return new ResendMailer(env);
   return new ConsoleMailer();
+}
+
+/** UTF-8 → base64, for headers, bodies and AUTH. */
+function b64(text: string): string {
+  let binary = '';
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+const wrap76 = (s: string) => s.replace(/.{1,76}/g, '$&\r\n').trimEnd();
+const addressOf = (header: string) => (header.match(/<([^>]+)>/)?.[1] ?? header).trim();
+
+/** EMAIL_FROM unless it is still the example.com placeholder. */
+function fromHeader(configured: string, user: string): string {
+  if (!/@example\.(com|test)\b/i.test(configured) && addressOf(configured).includes('@')) return configured;
+  const name = configured.match(/^\s*([^<]+?)\s*</)?.[1] ?? '';
+  return name ? `${name} <${user}>` : user;
+}
+
+/** A display name with non-ASCII characters needs RFC 2047 encoding. */
+function encodeHeader(value: string): string {
+  return /^[\x20-\x7e]*$/.test(value) ? value : `=?UTF-8?B?${b64(value)}?=`;
+}
+
+function buildMime(m: Email & { from: string; messageId: string; replyTo: string }): string {
+  const boundary = `b_${crypto.randomUUID().replace(/-/g, '')}`;
+  const name = m.from.match(/^\s*([^<]+?)\s*</)?.[1];
+  const from = name ? `${encodeHeader(name)} <${addressOf(m.from)}>` : m.from;
+  const headers = [
+    `From: ${from}`,
+    `To: <${m.to}>`,
+    `Subject: ${encodeHeader(m.subject)}`,
+    `Date: ${new Date().toUTCString()}`,
+    `Message-ID: ${m.messageId}`,
+    'MIME-Version: 1.0',
+    ...(m.replyTo ? [`Reply-To: ${m.replyTo}`] : []),
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+  ];
+  // Base64 bodies: no line-length limits, no dot-stuffing, any character set.
+  const part = (type: string, body: string) =>
+    [`--${boundary}`, `Content-Type: ${type}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', wrap76(b64(body))].join('\r\n');
+  return [...headers, '', part('text/plain', m.text), part('text/html', m.html), `--${boundary}--`].join('\r\n');
+}
+
+/** A short message that proves the sender works end to end. */
+export function testEmail(to: string, appUrl: string): Email {
+  return {
+    to,
+    subject: 'Test email from Eternal Bonds',
+    text: `This is a test. If you can read it, the app can send email.\n\n${appUrl}`,
+    html: `<p>This is a test. If you can read it, the app can send email.</p><p><a href="${appUrl}">${appUrl}</a></p>`,
+  };
 }
 
 /** Logs are read by people; a full address in one is a small data leak. */

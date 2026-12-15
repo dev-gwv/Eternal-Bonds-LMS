@@ -51,3 +51,10 @@ export const xpLabel = (xp: number) => {
   }
   return `${sign}${trim((Math.floor(a / 1000) / 100).toFixed(2))}L`;
 };
+
+/** "1 lesson", "3 lessons". */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Plan names as people read them: "Diamond", not "diamond". */
+export const tierLabel = (tier: string) =>
+  ({ free: 'Free', silver: 'Silver', diamond: 'Diamond', franchisee: 'Franchisee' } as Record<string, string>)[tier] ?? tier;
