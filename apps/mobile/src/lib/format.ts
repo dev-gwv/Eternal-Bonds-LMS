@@ -49,3 +49,6 @@ export const plain = (md: string) =>
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/[*_`#>]+/g, '')
     .trim();
+
+/** "1 lesson", "3 lessons". */
+export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

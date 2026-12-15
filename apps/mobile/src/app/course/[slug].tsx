@@ -7,7 +7,7 @@ import { Pressable, View } from 'react-native';
 import { Cover } from '@/components/cards';
 import { Button, Card, Chip, ErrorState, Loading, Progress, Row, Screen, T } from '@/components/ui';
 import { api } from '@/lib/api';
-import { clock, durationLabel, longDate, plain, tierLabel } from '@/lib/format';
+import { clock, durationLabel, longDate, plain, tierLabel, count } from '@/lib/format';
 import { colors, space } from '@/lib/theme';
 
 export default function CourseScreen() {
@@ -44,7 +44,7 @@ export default function CourseScreen() {
           <T v="eyebrow">{course.category}</T>
           <T v="display">{course.title}</T>
           <T v="small">
-            {course.lessonCount} lessons · {durationLabel(course.durationMinutes)} · {course.level}
+            {count(course.lessonCount, 'lesson')} · {durationLabel(course.durationMinutes)} · {course.level}
             {course.instructorName ? ` · ${course.instructorName}` : ''}
           </T>
         </View>

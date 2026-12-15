@@ -6,7 +6,7 @@ import { Alert, View } from 'react-native';
 
 import { Button, Card, Chip, Progress, Row, T } from '@/components/ui';
 import { api } from '@/lib/api';
-import { dayHeading, dayNumber, durationLabel, monthShort, plain, tierLabel, timeRange } from '@/lib/format';
+import { dayHeading, dayNumber, durationLabel, monthShort, plain, tierLabel, timeRange, count } from '@/lib/format';
 import { colors, radius, space } from '@/lib/theme';
 
 export function Cover({ uri, height = 150 }: { uri: string | null; height?: number }) {
@@ -42,7 +42,7 @@ export function CourseCard({ course, onPress }: { course: Course; onPress: () =>
       </Row>
       <T v="heading">{course.title}</T>
       <T v="small">
-        {course.lessonCount} lessons · {durationLabel(course.durationMinutes)}
+        {count(course.lessonCount, 'lesson')} · {durationLabel(course.durationMinutes)}
         {course.instructorName ? ` · ${course.instructorName}` : ''}
         {course.minTier !== 'free' ? ` · ${tierLabel(course.minTier)}` : ''}
       </T>

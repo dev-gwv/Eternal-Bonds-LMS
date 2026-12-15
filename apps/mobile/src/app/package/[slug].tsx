@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { Cover } from '@/components/cards';
 import { Card, Chip, ErrorState, Loading, Row, Screen, T } from '@/components/ui';
 import { api } from '@/lib/api';
-import { durationLabel, longDate, plain } from '@/lib/format';
+import { durationLabel, longDate, plain, count } from '@/lib/format';
 import { colors, space } from '@/lib/theme';
 
 export default function PackageScreen() {
@@ -52,7 +52,7 @@ export default function PackageScreen() {
               <View style={{ flex: 1, gap: 2 }}>
                 <T v="label">{c.title}</T>
                 <T v="small">
-                  {c.lessonCount} lessons · {durationLabel(c.durationMinutes)}
+                  {count(c.lessonCount, 'lesson')} · {durationLabel(c.durationMinutes)}
                   {c.instructorName ? ` · ${c.instructorName}` : ''}
                 </T>
               </View>

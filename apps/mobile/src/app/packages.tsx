@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { Cover } from '@/components/cards';
 import { Card, Chip, Empty, ErrorState, Loading, Row, Screen, T } from '@/components/ui';
 import { api } from '@/lib/api';
-import { durationLabel, longDate } from '@/lib/format';
+import { durationLabel, longDate, count } from '@/lib/format';
 
 /**
  * The member's packages. Only ones they own are listed, with no prices:
@@ -31,7 +31,7 @@ export default function PackagesScreen() {
             <Cover uri={p.coverUrl} height={130} />
             <T v="heading">{p.title}</T>
             <T v="small">
-              {p.courseCount} {p.courseCount === 1 ? 'course' : 'courses'} · {p.lessonCount} lessons ·{' '}
+              {count(p.courseCount, 'course')} · {count(p.lessonCount, 'lesson')} ·{' '}
               {durationLabel(p.durationMinutes)}
             </T>
             <Row>

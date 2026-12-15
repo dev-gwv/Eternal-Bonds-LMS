@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { WorkshopCard } from '@/components/cards';
 import { Avatar, Button, Card, Empty, ErrorState, Loading, Progress, Row, Screen, SectionTitle, T } from '@/components/ui';
 import { api } from '@/lib/api';
-import { durationLabel } from '@/lib/format';
+import { durationLabel, count } from '@/lib/format';
 import { colors, space } from '@/lib/theme';
 
 export default function DashboardScreen() {
@@ -52,7 +52,7 @@ export default function DashboardScreen() {
             <Progress value={c.progress} />
             <Row style={{ justifyContent: 'space-between' }}>
               <T v="small">
-                {c.lessonsDone} of {c.lessonsTotal} lessons
+                {c.lessonsDone} of {count(c.lessonsTotal, 'lesson')}
               </T>
               {c.minutesLeft ? <T v="small">{durationLabel(c.minutesLeft)} left</T> : null}
             </Row>
